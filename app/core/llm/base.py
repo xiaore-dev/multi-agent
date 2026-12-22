@@ -36,14 +36,14 @@ class BaseLLM(ABC):
         messages: list[Message],
         temperature: float | None = None,
     ) -> LLMResponse:
-        """Generate a response from the LLM.
+        """从 LLM 生成响应。
 
         Args:
-            messages: List of messages in the conversation.
-            temperature: Optional temperature override.
+            messages: 对话中的消息列表。
+            temperature: 可选的温度覆盖值。
 
         Returns:
-            LLMResponse containing the generated content and metadata.
+            包含生成内容和元数据的 LLMResponse。
         """
         pass
 

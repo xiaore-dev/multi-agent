@@ -12,28 +12,28 @@ class Database:
     """SQLite 数据库管理器。"""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
-        """Initialize database manager.
+        """初始化数据库管理器。
 
         Args:
-            db_path: Path to SQLite database file. If None, uses config default.
+            db_path: SQLite 数据库文件路径。如果为 None，使用配置默认值。
         """
         if db_path is None:
             settings = get_settings()
-            # Default to data directory in project root
+            # 默认使用项目根目录的 data 目录
             db_path = Path("data/agenthub.db")
         
         self.db_path = Path(db_path)
         self._connection: sqlite3.Connection | None = None
 
     def _ensure_db_directory(self) -> None:
-        """Ensure the database directory exists."""
+        """确保数据库目录存在。"""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
     def connect(self) -> sqlite3.Connection:
-        """Create or get database connection.
+        """创建或获取数据库连接。
 
         Returns:
-            SQLite connection object.
+            SQLite 连接对象。
         """
         if self._connection is None:
             self._ensure_db_directory()
@@ -45,17 +45,17 @@ class Database:
         return self._connection
 
     def close(self) -> None:
-        """Close database connection."""
+        """关闭数据库连接。"""
         if self._connection is not None:
             self._connection.close()
             self._connection = None
 
     @contextmanager
     def session(self) -> Generator[sqlite3.Connection, None, None]:
-        """Context manager for database session with automatic commit/rollback.
+        """数据库会话上下文管理器，自动提交/回滚。
 
         Yields:
-            Database connection.
+            数据库连接。
         """
         conn = self.connect()
         try:
@@ -66,30 +66,30 @@ class Database:
             raise
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
-        """Execute SQL statement.
+        """执行 SQL 语句。
 
         Args:
-            sql: SQL statement.
-            params: Statement parameters.
+            sql: SQL 语句。
+            params: 语句参数。
 
         Returns:
-            Cursor object.
+            Cursor 对象。
         """
         conn = self.connect()
         return conn.execute(sql, params)
 
     def executescript(self, script: str) -> None:
-        """Execute SQL script.
+        """执行 SQL 脚本。
 
         Args:
-            script: SQL script with multiple statements.
+            script: 包含多条语句的 SQL 脚本。
         """
         conn = self.connect()
         conn.executescript(script)
         conn.commit()
 
     def init_schema(self) -> None:
-        """Initialize database schema."""
+        """初始化数据库模式。"""
         schema = """
         -- Sessions table
         CREATE TABLE IF NOT EXISTS sessions (
@@ -132,7 +132,7 @@ def get_database() -> Database:
 
 
 def close_database() -> None:
-    """Close global database connection."""
+    """关闭全局数据库连接。"""
     global _db
     if _db is not None:
         _db.close()

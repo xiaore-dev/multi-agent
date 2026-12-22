@@ -45,15 +45,15 @@ class Task:
         priority: TaskPriority = TaskPriority.NORMAL,
         metadata: dict | None = None,
     ) -> "Task":
-        """Create a new task with generated ID.
+        """创建带有生成 ID 的新任务。
 
         Args:
-            description: Task description.
-            priority: Task priority.
-            metadata: Optional metadata.
+            description: 任务描述。
+            priority: 任务优先级。
+            metadata: 可选元数据。
 
         Returns:
-            New Task instance.
+            新 Task 实例。
         """
         import uuid
 
@@ -66,17 +66,17 @@ class Task:
 
     @property
     def is_complete(self) -> bool:
-        """Check if task is completed."""
+        """检查任务是否已完成。"""
         return self.status == TaskStatus.COMPLETED
 
     @property
     def is_failed(self) -> bool:
-        """Check if task has failed."""
+        """检查任务是否已失败。"""
         return self.status == TaskStatus.FAILED
 
     @property
     def has_subtasks(self) -> bool:
-        """Check if task has subtasks."""
+        """检查任务是否有子任务。"""
         return len(self.subtasks) > 0
 
 
@@ -90,13 +90,13 @@ class AgentInfo:
     tools: list[str] = field(default_factory=list)
 
     def can_handle(self, capability: str) -> bool:
-        """Check if agent has a specific capability.
+        """检查 Agent 是否具有特定能力。
 
         Args:
-            capability: Capability to check.
+            capability: 要检查的能力。
 
         Returns:
-            True if agent has the capability.
+            如果 Agent 具有该能力返回 True。
         """
         return capability in self.capabilities
 
@@ -111,7 +111,7 @@ class RoutingDecision:
 
     @property
     def is_confident(self) -> bool:
-        """Check if routing decision is confident."""
+        """检查路由决策是否确定。"""
         return self.confidence >= 0.7
 
 
@@ -127,7 +127,7 @@ class OrchestratorResponse:
     token_usage: dict | None = None
 
 
-# ============ Stage 2: Shared State and Task Protocol ============
+# ============ Stage 2: 共享状态和任务协议 ============
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Literal
@@ -135,17 +135,17 @@ import uuid
 
 
 class TaskStep(BaseModel):
-    """A single step in a task plan.
+    """任务计划中的单个步骤。
     
-    Attributes:
-        step_id: Unique identifier for the step.
-        agent_name: Name of the agent to execute this step.
-        description: What this step should accomplish.
-        dependencies: List of step_ids that must complete first.
-        status: Current status of the step.
-        input_data: Optional input data for the step.
-        output_data: Output from agent execution.
-        error: Error message if step failed.
+    属性：
+        step_id: 步骤唯一标识符。
+        agent_name: 执行此步骤的 Agent 名称。
+        description: 此步骤应完成的内容。
+        dependencies: 必须先完成的步骤 ID 列表。
+        status: 步骤当前状态。
+        input_data: 步骤的可选输入数据。
+        output_data: Agent 执行的输出。
+        error: 步骤失败时的错误信息。
     """
     
     step_id: str = Field(..., min_length=1)
@@ -159,27 +159,27 @@ class TaskStep(BaseModel):
     
     @property
     def is_completed(self) -> bool:
-        """Check if step is completed."""
+        """检查步骤是否已完成。"""
         return self.status == "completed"
     
     @property
     def is_failed(self) -> bool:
-        """Check if step has failed."""
+        """检查步骤是否已失败。"""
         return self.status == "failed"
     
     @property
     def is_pending(self) -> bool:
-        """Check if step is pending."""
+        """检查步骤是否待执行。"""
         return self.status == "pending"
 
 
 class TaskPlan(BaseModel):
-    """A structured plan for executing a complex task.
+    """执行复杂任务的结构化计划。
     
-    Attributes:
-        plan_id: Unique identifier for the plan.
-        original_task: The user's original task description.
-        steps: List of TaskStep objects.
+    属性：
+        plan_id: 计划唯一标识符。
+        original_task: 用户原始任务描述。
+        steps: TaskStep 对象列表。
     """
     
     plan_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -189,26 +189,26 @@ class TaskPlan(BaseModel):
     @field_validator("steps")
     @classmethod
     def validate_steps(cls, v: list[TaskStep]) -> list[TaskStep]:
-        """Validate steps for duplicate IDs and circular dependencies."""
+        """验证步骤是否有重复 ID 和循环依赖。"""
         if not v:
             return v
         
-        # Check for duplicate step_ids
+        # 检查重复的 step_id
         step_ids = [step.step_id for step in v]
         if len(step_ids) != len(set(step_ids)):
             raise ValueError("Duplicate step_id found in plan")
         
-        # Check for circular dependencies
+        # 检查循环依赖
         step_id_set = set(step_ids)
         for step in v:
-            # Check dependencies exist
+            # 检查依赖是否存在
             for dep in step.dependencies:
                 if dep not in step_id_set:
                     raise ValueError(f"Step '{step.step_id}' depends on non-existent step '{dep}'")
                 if dep == step.step_id:
                     raise ValueError(f"Step '{step.step_id}' cannot depend on itself")
         
-        # Check for circular dependencies using DFS
+        # 检查循环依赖 using DFS
         def has_cycle():
             visited = set()
             rec_stack = set()
@@ -241,13 +241,13 @@ class TaskPlan(BaseModel):
         return v
     
     def get_step(self, step_id: str) -> TaskStep | None:
-        """Get a step by ID.
+        """按 ID 获取步骤。
         
         Args:
-            step_id: Step ID to find.
+            step_id: 要查找的步骤 ID。
             
         Returns:
-            TaskStep if found, None otherwise.
+            找到返回 TaskStep，否则返回 None。
         """
         for step in self.steps:
             if step.step_id == step_id:
@@ -255,10 +255,10 @@ class TaskPlan(BaseModel):
         return None
     
     def get_pending_steps(self) -> list[TaskStep]:
-        """Get all pending steps whose dependencies are satisfied.
+        """获取所有依赖已满足的待执行步骤。
         
         Returns:
-            List of steps ready to execute.
+            准备执行的步骤列表。
         """
         completed_ids = {s.step_id for s in self.steps if s.is_completed}
         
@@ -272,18 +272,18 @@ class TaskPlan(BaseModel):
         return ready
     
     def all_completed(self) -> bool:
-        """Check if all steps are completed."""
+        """检查是否所有步骤已完成。"""
         return all(s.is_completed for s in self.steps)
     
     def get_ready_steps(self) -> list[TaskStep]:
-        """Get all steps ready for execution.
+        """获取所有准备执行的步骤。
         
-        A step is ready if:
-        - Status is 'pending'
-        - All dependencies are completed (not failed)
+        步骤准备就绪的条件：
+        - 状态为 'pending'
+        - 所有依赖项已完成（未失败）
         
         Returns:
-            List of steps ready to execute concurrently.
+            准备并发执行的步骤列表。
         """
         completed_ids = {
             s.step_id for s in self.steps 
@@ -294,21 +294,21 @@ class TaskPlan(BaseModel):
         for step in self.steps:
             if step.status != "pending":
                 continue
-            # Check all dependencies are completed (not just satisfied)
+            # 检查所有依赖是否已完成（不只是满足）
             if all(dep in completed_ids for dep in step.dependencies):
                 ready.append(step)
         
         return ready
     
     def get_blocked_steps(self) -> list[TaskStep]:
-        """Get steps blocked by failed dependencies.
+        """获取被失败依赖阻塞的步骤。
         
-        A step is blocked if:
-        - Status is 'pending'
-        - At least one dependency has failed
+        步骤被阻塞的条件：
+        - 状态为 'pending'
+        - 至少有一个依赖项已失败
         
         Returns:
-            List of blocked steps.
+            被阻塞的步骤列表。
         """
         failed_ids = {
             s.step_id for s in self.steps 
@@ -319,20 +319,20 @@ class TaskPlan(BaseModel):
         for step in self.steps:
             if step.status != "pending":
                 continue
-            # Check if any dependency has failed
+            # 检查是否有依赖失败
             if any(dep in failed_ids for dep in step.dependencies):
                 blocked.append(step)
         
         return blocked
     
     def get_dependency_outputs(self, step_id: str) -> dict[str, str]:
-        """Get outputs from a step's dependencies.
+        """获取步骤依赖项的输出。
         
         Args:
-            step_id: Step ID to get dependency outputs for.
+            step_id: 要获取依赖输出的步骤 ID。
             
         Returns:
-            Dict mapping dependency step_id to its output_data.
+            将依赖步骤 ID 映射到其 output_data 的字典。
         """
         step = self.get_step(step_id)
         if not step or not step.dependencies:
@@ -347,14 +347,14 @@ class TaskPlan(BaseModel):
         return outputs
     
     def mark_step_completed(self, step_id: str, output: str) -> bool:
-        """Mark a step as completed with output.
+        """将步骤标记为已完成并附带输出。
         
         Args:
-            step_id: Step ID to mark.
-            output: Step output data.
+            step_id: 要标记的步骤 ID。
+            output: 步骤输出数据。
             
         Returns:
-            True if step was found and updated.
+            如果找到并更新步骤返回 True。
         """
         step = self.get_step(step_id)
         if step:
@@ -364,14 +364,14 @@ class TaskPlan(BaseModel):
         return False
     
     def mark_step_failed(self, step_id: str, error: str) -> bool:
-        """Mark a step as failed with error.
+        """将步骤标记为失败并附带错误信息。
         
         Args:
-            step_id: Step ID to mark.
-            error: Error message.
+            step_id: 要标记的步骤 ID。
+            error: 错误信息。
             
         Returns:
-            True if step was found and updated.
+            如果找到并更新步骤返回 True。
         """
         step = self.get_step(step_id)
         if step:
@@ -381,13 +381,13 @@ class TaskPlan(BaseModel):
         return False
     
     def is_step_ready(self, step_id: str) -> bool:
-        """Check if a specific step is ready to execute.
+        """检查特定步骤是否准备执行。
         
         Args:
-            step_id: Step ID to check.
+            step_id: 要检查的步骤 ID。
             
         Returns:
-            True if step is ready.
+            步骤准备就绪返回 True。
         """
         step = self.get_step(step_id)
         if not step or step.status != "pending":
@@ -402,15 +402,15 @@ class TaskPlan(BaseModel):
 
 
 class ExecutionRecord(BaseModel):
-    """Record of a single agent execution.
+    """单个 Agent 执行记录。
     
-    Attributes:
-        step_id: ID of the task step.
-        agent_name: Name of the agent that executed.
-        status: Execution status.
-        input_summary: Summary of input to the agent.
-        output_result: Result from the agent.
-        error: Error message if failed.
+    属性：
+        step_id: 任务步骤 ID。
+        agent_name: 执行的 Agent 名称。
+        status: 执行状态。
+        input_summary: Agent 输入摘要。
+        output_result: Agent 结果。
+        error: 失败时的错误信息。
     """
     
     step_id: str
@@ -422,27 +422,27 @@ class ExecutionRecord(BaseModel):
     
     @model_validator(mode="after")
     def validate_record(self) -> "ExecutionRecord":
-        """Validate that failed records have error message."""
+        """验证失败记录是否有错误信息。"""
         if self.status == "failed" and not self.error:
             raise ValueError("Failed execution must have error message")
         return self
 
 
 class AgentState(BaseModel):
-    """Shared state for multi-agent execution.
+    """多 Agent 执行共享状态。
     
-    This class maintains all state during task execution:
-    - Original user task
-    - Generated plan
-    - Execution records
-    - Agent results
-    - Final answer
+    此类维护任务执行期间的所有状态：
+    - 用户原始任务
+    - 生成的计划
+    - 执行记录
+    - Agent 结果
+    - 最终答案
     
-    Attributes:
-        original_task: User's original task description.
-        plan: Generated TaskPlan (may be None before planning).
-        execution_records: Records of each agent execution.
-        final_answer: The final synthesized answer.
+    属性：
+        original_task: 用户原始任务描述。
+        plan: 生成的 TaskPlan（规划前可能为 None）。
+        execution_records: 每个 Agent 执行的记录。
+        final_answer: 最终综合答案。
     """
     
     original_task: str = Field(..., min_length=1)
@@ -451,21 +451,21 @@ class AgentState(BaseModel):
     final_answer: str | None = None
     
     def add_execution_record(self, record: ExecutionRecord) -> None:
-        """Add an execution record.
+        """添加执行记录。
         
         Args:
-            record: ExecutionRecord to add.
+            record: 要添加的 ExecutionRecord。
         """
         self.execution_records.append(record)
     
     def get_record(self, step_id: str) -> ExecutionRecord | None:
-        """Get execution record by step ID.
+        """按步骤 ID 获取执行记录。
         
         Args:
-            step_id: Step ID to find.
+            step_id: 要查找的步骤 ID。
             
         Returns:
-            ExecutionRecord if found, None otherwise.
+            找到返回 ExecutionRecord，否则返回 None。
         """
         for record in self.execution_records:
             if record.step_id == step_id:
@@ -473,38 +473,38 @@ class AgentState(BaseModel):
         return None
     
     def all_steps_completed(self) -> bool:
-        """Check if all planned steps are completed."""
+        """检查是否所有计划步骤已完成。"""
         if not self.plan:
             return False
         return self.plan.all_completed()
     
     def has_failures(self) -> bool:
-        """Check if any execution failed."""
+        """检查是否有执行失败。"""
         return any(r.status == "failed" for r in self.execution_records)
     
     def get_failed_steps(self) -> list[ExecutionRecord]:
-        """Get all failed execution records.
+        """获取所有失败的执行记录。
         
         Returns:
-            List of failed ExecutionRecords.
+            失败的 ExecutionRecord 列表。
         """
         return [r for r in self.execution_records if r.status == "failed"]
     
     @property
     def content(self) -> str | None:
-        """Alias for final_answer for backward compatibility.
+        """final_answer 的别名，用于向后兼容。
         
         Returns:
-            Final answer content.
+            最终答案内容。
         """
         return self.final_answer
     
     @property
     def success(self) -> bool:
-        """Check if execution was successful.
+        """检查执行是否成功。
         
         Returns:
-            True if all steps completed without failure.
+            如果所有步骤完成且无失败返回 True。
         """
         if not self.plan:
             return False
@@ -512,14 +512,14 @@ class AgentState(BaseModel):
     
     @property
     def agent_used(self) -> str | None:
-        """Get the last agent used.
+        """获取最后使用的 Agent。
         
         Returns:
-            Name of the last agent that executed, or None.
+            最后执行的 Agent 名称，或 None。
         """
         if not self.execution_records:
             return None
-        # Return the agent that produced the final output
+        # 返回生成最终输出的 Agent
         for record in reversed(self.execution_records):
             if record.status == "success" and record.output_result:
                 return record.agent_name

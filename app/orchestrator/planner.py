@@ -33,49 +33,49 @@ class Planner:
     """
     
     def __init__(self, llm: BaseLLM, registry: "AgentRegistry") -> None:
-        """Initialize Planner.
+        """初始化 Planner。
         
         Args:
-            llm: LLM client for generating plans.
-            registry: Agent registry to validate agent names.
+            llm: 用于生成计划的 LLM 客户端。
+            registry: 用于验证 Agent 名称的 Agent 注册表。
         """
         self._llm = llm
         self._registry = registry
     
     async def plan(self, task: str) -> TaskPlan:
-        """Generate an execution plan for a task.
+        """为任务生成执行计划。
         
         Args:
-            task: User's task description.
+            task: 用户任务描述。
             
         Returns:
-            TaskPlan with execution steps.
+            包含执行步骤的 TaskPlan。
             
         Raises:
-            PlannerError: If planning fails.
+            PlannerError: 规划失败时。
         """
         if not task or not task.strip():
             raise PlannerError("Task cannot be empty")
         
         logger.info(f"[Planner] Planning task: {task[:100]}...")
         
-        # Get available agents
+        # 获取可用的 Agent
         agent_names = self._registry.list_agent_names()
         if not agent_names:
             raise PlannerError("No agents registered. Cannot plan task.")
         
-        # Build planning prompt
+        # 构建规划提示
         messages = self._build_planning_messages(task, agent_names)
         
         try:
-            # Call LLM for plan
+            # 调用 LLM 生成计划
             response = await self._llm.generate(messages)
             content = response.content.strip()
             
-            # Parse JSON from response
+            # 从响应解析 JSON
             plan_data = self._parse_plan_json(content)
             
-            # Create and validate TaskPlan
+            # 创建并验证 TaskPlan
             plan = self._create_plan(task, plan_data)
             
             logger.info(f"[Planner] Plan created with {len(plan.steps)} steps")
@@ -92,14 +92,14 @@ class Planner:
         task: str,
         agent_names: list[str],
     ) -> list[Message]:
-        """Build messages for planning request.
+        """构建规划请求的消息。
         
         Args:
-            task: User task.
-            agent_names: Available agent names.
+            task: 用户任务。
+            agent_names: 可用的 Agent 名称列表。
             
         Returns:
-            List of messages for LLM.
+            LLM 消息列表。
         """
         system_prompt = """You are a task planner. Your job is to break down complex tasks into smaller steps.
 
@@ -137,21 +137,21 @@ Create a plan to accomplish this task. Remember to use only the available agents
         ]
     
     def _parse_plan_json(self, content: str) -> dict:
-        """Parse JSON from LLM response.
+        """从 LLM 响应解析 JSON。
         
         Args:
-            content: LLM response content.
+            content: LLM 响应内容。
             
         Returns:
-            Parsed JSON data.
+            解析后的 JSON 数据。
             
         Raises:
-            PlannerError: If JSON is invalid.
+            PlannerError: JSON 无效时。
         """
-        # Remove markdown code blocks if present
+        # 移除 markdown 代码块（如果存在）
         if content.startswith("```"):
             lines = content.split("\n")
-            # Remove first and last line if they're code block markers
+            # 如果首尾是代码块标记则移除
             if lines[0].startswith("```"):
                 lines = lines[1:]
             if lines and lines[-1].strip() == "```":
@@ -172,24 +172,24 @@ Create a plan to accomplish this task. Remember to use only the available agents
         return data
     
     def _create_plan(self, original_task: str, plan_data: dict) -> TaskPlan:
-        """Create TaskPlan from parsed data.
+        """从解析数据创建 TaskPlan。
         
         Args:
-            original_task: User's original task.
-            plan_data: Parsed JSON data.
+            original_task: 用户原始任务。
+            plan_data: 解析后的 JSON 数据。
             
         Returns:
-            Validated TaskPlan.
+            已验证的 TaskPlan。
             
         Raises:
-            PlannerError: If plan is invalid.
+            PlannerError: 计划无效时。
         """
-        # Get available agents
+        # 获取可用的 Agent
         available_agents = set(self._registry.list_agent_names())
         
         steps = []
         for i, step_data in enumerate(plan_data["steps"]):
-            # Validate required fields
+            # 验证必填字段
             if "step_id" not in step_data:
                 raise PlannerError(f"Step {i} missing 'step_id'")
             if "agent_name" not in step_data:
@@ -199,14 +199,14 @@ Create a plan to accomplish this task. Remember to use only the available agents
             
             agent_name = step_data["agent_name"]
             
-            # Validate agent exists
+            # 验证 Agent 是否存在
             if agent_name not in available_agents:
                 raise PlannerError(
                     f"Step '{step_data['step_id']}' references unknown agent '{agent_name}'. "
                     f"Available agents: {list(available_agents)}"
                 )
             
-            # Create TaskStep
+            # 创建 TaskStep
             step = TaskStep(
                 step_id=step_data["step_id"],
                 agent_name=agent_name,
@@ -215,7 +215,7 @@ Create a plan to accomplish this task. Remember to use only the available agents
             )
             steps.append(step)
         
-        # Create and validate TaskPlan
+        # 创建并验证 TaskPlan
         try:
             plan = TaskPlan(
                 original_task=original_task,

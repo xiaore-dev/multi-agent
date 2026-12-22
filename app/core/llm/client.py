@@ -39,20 +39,20 @@ class CloudLLM(BaseLLM):
         tools: list[dict] | None = None,
         **kwargs: Any,
     ) -> LLMResponse:
-        """Generate a response from the cloud LLM.
+        """从云端 LLM 生成响应。
 
         Args:
-            messages: List of messages in the conversation.
-            temperature: Optional temperature override.
-            tools: Optional list of tool schemas for function calling.
-            **kwargs: Additional arguments to pass to the API.
+            messages: 对话中的消息列表。
+            temperature: 可选的温度覆盖值。
+            tools: 可选的函数调用工具模式列表。
+            **kwargs: 传递给 API 的其他参数。
 
         Returns:
-            LLMResponse containing the generated content and metadata.
+            包含生成内容和元数据的 LLMResponse。
 
         Raises:
-            LLMError: When API call fails.
-            EmptyResponseError: When response is empty.
+            LLMError: API 调用失败时。
+            EmptyResponseError: 响应为空时。
         """
         client = self._get_client()
         temp = temperature if temperature is not None else self._settings.llm_temperature

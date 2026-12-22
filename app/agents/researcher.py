@@ -30,23 +30,23 @@ class ResearchAgent(SimpleBaseAgent):
     """
     
     def __init__(self, llm: BaseLLM, name: str = "researcher") -> None:
-        """Initialize ResearchAgent.
+        """初始化 ResearchAgent。
         
         Args:
-            llm: LLM client for generating responses.
-            name: Agent name (default: "researcher").
+            llm: 用于生成响应的 LLM 客户端。
+            name: Agent 名称（默认："researcher"）。
         """
         super().__init__(name=name, llm=llm)
         self._system_prompt = get_system_prompt("researcher")
     
     async def run(self, task: str) -> AgentResult:
-        """Execute a research task.
+        """执行研究任务。
         
         Args:
-            task: The research question or task from user.
+            task: 用户的研究问题或任务。
             
         Returns:
-            AgentResult with research content.
+            包含研究内容的 AgentResult。
         """
         # Handle empty task
         if not task or not task.strip():
@@ -94,13 +94,13 @@ class ResearchAgent(SimpleBaseAgent):
             )
     
     def _build_messages(self, task: str) -> list[Message]:
-        """Build message list for LLM.
+        """构建 LLM 消息列表。
         
         Args:
-            task: User task.
+            task: 用户任务。
             
         Returns:
-            List of messages (system + user).
+            消息列表（system + user）。
         """
         return [
             Message(role="system", content=self._system_prompt),
@@ -108,31 +108,31 @@ class ResearchAgent(SimpleBaseAgent):
         ]
     
     async def _call_llm(self, messages: list[Message]) -> LLMResponse:
-        """Call LLM with messages.
+        """使用消息调用 LLM。
         
         Args:
-            messages: Message list for LLM.
+            messages: LLM 消息列表。
             
         Returns:
-            LLMResponse from the model.
+            模型返回的 LLMResponse。
             
         Raises:
-            Exception: If LLM call fails.
+            Exception: LLM 调用失败时。
         """
         # BaseLLM.generate returns LLMResponse
         response = await self._llm.generate(messages)
         return response
     
     def _sanitize_error(self, error: str) -> str:
-        """Sanitize error message for user display.
+        """清理错误消息用于用户显示。
         
-        Removes sensitive information like API keys, stack traces.
+        移除敏感信息如 API 密钥、堆栈跟踪。
         
         Args:
-            error: Raw error message.
+            error: 原始错误消息。
             
         Returns:
-            Sanitized error message.
+            清理后的错误消息。
         """
         # Remove potential API keys
         sensitive_keywords = ["api_key", "apikey", "secret", "token", "password"]

@@ -1,4 +1,4 @@
-"""Tests for SupervisorAgent and PlannerAgent."""
+"""SupervisorAgent 和 PlannerAgent 测试。"""
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,10 +9,10 @@ from app.core.llm import LLMResponse
 
 
 class TestPlannerAgent:
-    """Tests for PlannerAgent."""
+    """PlannerAgent 测试。"""
 
     def test_agent_name(self):
-        """Test default agent name."""
+        """测试默认 Agent 名称。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -25,7 +25,7 @@ class TestPlannerAgent:
             assert agent.name == "planner"
             
     def test_custom_agent_name(self):
-        """Test custom agent name."""
+        """测试自定义 Agent 名称。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -39,7 +39,7 @@ class TestPlannerAgent:
 
     @pytest.mark.asyncio
     async def test_run_empty_task(self):
-        """Test run with empty task."""
+        """测试空任务处理。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -56,7 +56,7 @@ class TestPlannerAgent:
 
     @pytest.mark.asyncio
     async def test_run_success(self):
-        """Test successful planning."""
+        """测试成功规划。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -66,7 +66,7 @@ class TestPlannerAgent:
             llm = CloudLLM(settings)
             agent = PlannerAgent(llm)
             
-            # Mock LLM response
+            # Mock LLM 响应
             mock_response = LLMResponse(
                 content='{"steps": [{"step_id": "step_1", "agent_name": "researcher", "description": "测试", "dependencies": []}]}',
                 model="test",
@@ -82,10 +82,10 @@ class TestPlannerAgent:
 
 
 class TestSupervisorAgent:
-    """Tests for SupervisorAgent."""
+    """SupervisorAgent 测试。"""
 
     def test_agent_name(self):
-        """Test default agent name."""
+        """测试默认 Agent 名称。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -98,7 +98,7 @@ class TestSupervisorAgent:
             assert agent.name == "supervisor"
 
     def test_register_sub_agent(self):
-        """Test registering sub-agent."""
+        """测试注册子 Agent。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -115,7 +115,7 @@ class TestSupervisorAgent:
             assert "planner" in supervisor.registry.list_agent_names()
 
     def test_register_multiple_sub_agents(self):
-        """Test registering multiple sub-agents."""
+        """测试注册多个子 Agent。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -140,7 +140,7 @@ class TestSupervisorAgent:
 
     @pytest.mark.asyncio
     async def test_run_empty_task(self):
-        """Test run with empty task."""
+        """测试空任务处理。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -156,8 +156,8 @@ class TestSupervisorAgent:
             assert "空" in result.error  # 中文错误消息
 
     @pytest.mark.asyncio
-    async def test_run_without_planner(self):
-        """Test run without planner registered."""
+    async def test_run_without_agents(self):
+        """测试没有注册任何 Agent 时的处理。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings
@@ -167,16 +167,45 @@ class TestSupervisorAgent:
             llm = CloudLLM(settings)
             
             supervisor = SupervisorAgent(llm)
-            # No planner registered
+            # 没有注册任何 Agent
             
             result = await supervisor.run("测试任务")
             
             assert result.is_failed
-            assert "计划" in result.error  # 中文错误消息
+            assert "Agent" in result.error  # 找不到合适的 Agent
+
+    @pytest.mark.asyncio
+    async def test_run_simple_task_direct(self):
+        """测试简单任务直接执行（不经过 Planner）。"""
+        with pytest.MonkeyPatch.context() as m:
+            m.setenv("LLM_API_KEY", "test-key")
+            from app.core.config import get_settings
+            from app.core.llm import CloudLLM
+            
+            settings = get_settings()
+            llm = CloudLLM(settings)
+            
+            supervisor = SupervisorAgent(llm)
+            researcher = ResearchAgent(llm)
+            supervisor.register_sub_agent(researcher, "研究")
+            
+            # Mock LLM 响应
+            mock_response = LLMResponse(
+                content="Python 是一种高级编程语言。",
+                model="test",
+                token_usage=None,
+                finish_reason="stop",
+            )
+            
+            with patch.object(llm, "generate", new_callable=AsyncMock, return_value=mock_response):
+                # 简单问答，应该直接执行
+                result = await supervisor.run("Python 是什么？")
+                
+                assert result.is_success
 
     @pytest.mark.asyncio
     async def test_context_manager(self):
-        """Test async context manager."""
+        """测试异步上下文管理器。"""
         with pytest.MonkeyPatch.context() as m:
             m.setenv("LLM_API_KEY", "test-key")
             from app.core.config import get_settings

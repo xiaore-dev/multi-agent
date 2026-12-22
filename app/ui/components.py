@@ -5,13 +5,13 @@ from datetime import datetime
 
 
 def format_timestamp(timestamp: str) -> str:
-    """Format timestamp for display.
+    """格式化时间戳用于显示。
 
     Args:
-        timestamp: ISO format timestamp string.
+        timestamp: ISO 格式时间戳字符串。
 
     Returns:
-        Human-readable timestamp.
+        人类可读的时间戳。
     """
     try:
         dt = datetime.fromisoformat(timestamp)
@@ -21,11 +21,11 @@ def format_timestamp(timestamp: str) -> str:
 
 
 def render_message(role: str, content: str) -> None:
-    """Render a chat message.
+    """渲染聊天消息。
 
     Args:
-        role: Message role (user/assistant).
-        content: Message content.
+        role: 消息角色（user/assistant）。
+        content: 消息内容。
     """
     avatar = "👤" if role == "user" else "🤖"
     with st.chat_message(role, avatar=avatar):
@@ -33,24 +33,24 @@ def render_message(role: str, content: str) -> None:
 
 
 def render_execution_status(state) -> None:
-    """Render execution status for multi-agent workflow.
+    """渲染多 Agent 工作流的执行状态。
 
     Args:
-        state: AgentState with execution information.
+        state: 包含执行信息的 AgentState。
     """
     if not state or not state.plan:
         return
 
     with st.expander("🔄 Execution Status", expanded=True):
-        # Plan overview
+        # 计划概览
         st.markdown(f"**Plan:** {len(state.plan.steps)} steps")
         
-        # Step status
+        # 步骤状态
         for step in state.plan.steps:
             col1, col2, col3 = st.columns([2, 3, 1])
             
             with col1:
-                # Status icon
+                # 状态图标
                 if step.is_completed:
                     icon = "✅"
                 elif step.is_failed:
@@ -69,7 +69,7 @@ def render_execution_status(state) -> None:
             with col3:
                 st.caption(step.status)
         
-        # Final answer
+        # 最终答案
         if state.final_answer:
             st.markdown("---")
             st.markdown("**Final Answer:**")
@@ -77,10 +77,10 @@ def render_execution_status(state) -> None:
 
 
 def render_agent_info(registry) -> None:
-    """Render information about registered agents.
+    """渲染已注册 Agent 的信息。
 
     Args:
-        registry: AgentRegistry with registered agents.
+        registry: 包含已注册 Agent 的 AgentRegistry。
     """
     with st.expander("🤖 Active Agents", expanded=False):
         for name in registry.list_agent_names():
@@ -93,7 +93,7 @@ def render_agent_info(registry) -> None:
 
 
 def render_empty_state() -> None:
-    """Render welcome screen for new users."""
+    """为新用户渲染欢迎界面。"""
     st.markdown("""
     # 🤖 Welcome to AgentHub!
 
@@ -113,9 +113,9 @@ def render_empty_state() -> None:
 
 
 def render_error(message: str) -> None:
-    """Render error message.
+    """渲染错误消息。
 
     Args:
-        message: Error message to display.
+        message: 要显示的错误消息。
     """
     st.error(f"❌ {message}")

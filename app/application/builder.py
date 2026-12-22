@@ -16,7 +16,7 @@ class ChatServiceBuilder:
     """使用流式 API 构建 ChatService 的构建器。"""
 
     def __init__(self) -> None:
-        """Initialize builder with defaults."""
+        """使用默认值初始化构建器。"""
         self._database: Database | None = None
         self._llm: CloudLLM | None = None
         self._supervisor: Supervisor | SupervisorAgent | None = None
@@ -26,37 +26,37 @@ class ChatServiceBuilder:
         self._step_timeout: float = 300.0
 
     def with_database(self, db: Database) -> "ChatServiceBuilder":
-        """Set database.
+        """设置数据库。
 
         Args:
-            db: Database instance.
+            db: 数据库实例。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._database = db
         return self
 
     def with_llm(self, llm: CloudLLM) -> "ChatServiceBuilder":
-        """Set LLM client.
+        """设置 LLM 客户端。
 
         Args:
-            llm: LLM client instance.
+            llm: LLM 客户端实例。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._llm = llm
         return self
 
     def with_supervisor(self, supervisor: Supervisor) -> "ChatServiceBuilder":
-        """Set supervisor (old Supervisor class).
+        """设置 Supervisor（旧 Supervisor 类）。
 
         Args:
-            supervisor: Supervisor instance.
+            supervisor: Supervisor 实例。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._supervisor = supervisor
         return self
@@ -65,13 +65,13 @@ class ChatServiceBuilder:
         self, 
         supervisor: SupervisorAgent
     ) -> "ChatServiceBuilder":
-        """Set supervisor agent (new SupervisorAgent).
+        """设置 Supervisor Agent（新 SupervisorAgent）。
 
         Args:
-            supervisor: SupervisorAgent instance.
+            supervisor: SupervisorAgent 实例。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._supervisor = supervisor
         return self
@@ -81,14 +81,14 @@ class ChatServiceBuilder:
         max_concurrent: int = 3,
         step_timeout: float = 300.0,
     ) -> "ChatServiceBuilder":
-        """Set supervisor concurrency settings.
+        """设置 Supervisor 并发配置。
 
         Args:
-            max_concurrent: Maximum concurrent step executions.
-            step_timeout: Timeout in seconds for each step.
+            max_concurrent: 最大并发步骤执行数。
+            step_timeout: 每个步骤的超时时间（秒）。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._max_concurrent = max_concurrent
         self._step_timeout = step_timeout
@@ -100,48 +100,48 @@ class ChatServiceBuilder:
         description: str = "",
         capabilities: list[str] | None = None,
     ) -> "ChatServiceBuilder":
-        """Add an agent.
+        """添加 Agent。
 
         Args:
-            agent: Agent instance.
-            description: Agent description.
-            capabilities: Agent capabilities.
+            agent: Agent 实例。
+            description: Agent 描述。
+            capabilities: Agent 能力列表。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._agents.append((agent, description, capabilities or []))
         return self
 
     def with_system_prompt(self, prompt: str) -> "ChatServiceBuilder":
-        """Set system prompt.
+        """设置系统提示词。
 
         Args:
-            prompt: System prompt.
+            prompt: 系统提示词。
 
         Returns:
-            Self for chaining.
+            Self 用于链式调用。
         """
         self._system_prompt = prompt
         return self
 
     def build(self) -> ChatService:
-        """Build the chat service.
+        """构建聊天服务。
 
         Returns:
-            Configured ChatService instance.
+            配置好的 ChatService 实例。
         """
-        # Initialize database if not set
+        # 如果未设置则初始化数据库
         if self._database is None:
             self._database = get_database()
             self._database.init_schema()
 
-        # Initialize LLM if not set
+        # 如果未设置则初始化 LLM
         if self._llm is None:
             settings = get_settings()
             self._llm = CloudLLM(settings)
 
-        # Initialize supervisor if not set
+        # 如果未设置则初始化 supervisor
         if self._supervisor is None:
             self._supervisor = Supervisor(
                 self._llm,
@@ -149,12 +149,12 @@ class ChatServiceBuilder:
                 step_timeout=self._step_timeout,
             )
 
-        # Register agents (only for old Supervisor, SupervisorAgent manages its own)
+        # 注册 Agent（仅用于旧 Supervisor，SupervisorAgent 自行管理）
         if isinstance(self._supervisor, Supervisor):
             for agent, description, capabilities in self._agents:
                 self._supervisor.register_agent(agent, description, capabilities)
 
-        # Create services
+        # 创建服务
         session_service = SessionService()
         chat_service = ChatService(
             session_service=session_service,
@@ -166,10 +166,10 @@ class ChatServiceBuilder:
 
     @classmethod
     def create_default(cls) -> ChatService:
-        """Create chat service with default configuration.
+        """使用默认配置创建聊天服务。
 
         Returns:
-            ChatService with single default agent.
+            包含单个默认 Agent 的 ChatService。
         """
         builder = cls()
         return builder.build()

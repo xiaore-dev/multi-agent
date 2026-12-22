@@ -12,29 +12,29 @@ class SessionRepository:
     """Session 增删改查操作仓库。"""
 
     def __init__(self, db: Database | None = None) -> None:
-        """Initialize repository.
+        """初始化仓库。
 
         Args:
-            db: Database instance. If None, uses global instance.
+            db: 数据库实例。如果为 None，使用全局实例。
         """
         self._db = db
 
     @property
     def db(self) -> Database:
-        """Get database instance."""
+        """获取数据库实例。"""
         if self._db is None:
             from .database import get_database
             return get_database()
         return self._db
 
     def create(self, session: Session) -> Session:
-        """Create a new session in database.
+        """在数据库中创建新会话。
 
         Args:
-            session: Session to create.
+            session: 要创建的会话。
 
         Returns:
-            Created session.
+            创建的会话。
         """
         with self.db.session() as conn:
             conn.execute(
@@ -52,13 +52,13 @@ class SessionRepository:
         return session
 
     def get_by_id(self, session_id: str) -> Session | None:
-        """Get session by ID.
+        """按 ID 获取会话。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            Session if found, None otherwise.
+            找到返回 Session，否则返回 None。
         """
         cursor = self.db.execute(
             """
@@ -74,14 +74,14 @@ class SessionRepository:
         return self._row_to_session(row)
 
     def get_all(self, limit: int = 100, offset: int = 0) -> List[Session]:
-        """Get all sessions, ordered by updated_at descending.
+        """获取所有会话，按 updated_at 降序排列。
 
         Args:
-            limit: Maximum number of sessions to return.
-            offset: Number of sessions to skip.
+            limit: 返回的最大会话数。
+            offset: 跳过的会话数。
 
         Returns:
-            List of sessions.
+            会话列表。
         """
         cursor = self.db.execute(
             """
@@ -96,13 +96,13 @@ class SessionRepository:
         return [self._row_to_session(row) for row in rows]
 
     def update(self, session: Session) -> Session:
-        """Update session in database.
+        """在数据库中更新会话。
 
         Args:
-            session: Session with updated data.
+            session: 包含更新数据的会话。
 
         Returns:
-            Updated session.
+            更新后的会话。
         """
         with self.db.session() as conn:
             conn.execute(
@@ -120,13 +120,13 @@ class SessionRepository:
         return session
 
     def delete(self, session_id: str) -> bool:
-        """Delete session by ID.
+        """按 ID 删除会话。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            True if session was deleted, False if not found.
+            会话被删除返回 True，未找到返回 False。
         """
         with self.db.session() as conn:
             cursor = conn.execute(
@@ -136,22 +136,22 @@ class SessionRepository:
             return cursor.rowcount > 0
 
     def count(self) -> int:
-        """Get total number of sessions.
+        """获取会话总数。
 
         Returns:
-            Session count.
+            会话数量。
         """
         cursor = self.db.execute("SELECT COUNT(*) FROM sessions")
         return cursor.fetchone()[0]
 
     def _row_to_session(self, row: sqlite3.Row) -> Session:
-        """Convert database row to Session object.
+        """将数据库行转换为 Session 对象。
 
         Args:
-            row: Database row.
+            row: 数据库行。
 
         Returns:
-            Session instance.
+            Session 实例。
         """
         return Session(
             id=row["id"],

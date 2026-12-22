@@ -27,23 +27,23 @@ class PlannerAgent(SimpleBaseAgent):
     """
     
     def __init__(self, llm: BaseLLM, name: str = "planner") -> None:
-        """Initialize PlannerAgent.
+        """初始化 PlannerAgent。
         
         Args:
-            llm: LLM client for generating plans.
-            name: Agent name (default: "planner").
+            llm: 用于生成计划的 LLM 客户端。
+            name: Agent 名称（默认："planner"）。
         """
         super().__init__(name=name, llm=llm)
         self._system_prompt = get_system_prompt("planner")
     
     async def run(self, task: str) -> AgentResult:
-        """Generate execution plan for a task.
+        """为任务生成执行计划。
         
         Args:
-            task: Task description with available agents info.
+            task: 包含可用 Agent 信息的任务描述。
             
         Returns:
-            AgentResult with JSON plan in content.
+            content 中包含 JSON 计划的 AgentResult。
         """
         if not task or not task.strip():
             logger.warning(f"[{self.name}] Received empty task")
@@ -86,13 +86,13 @@ class PlannerAgent(SimpleBaseAgent):
             )
     
     def _build_messages(self, task: str) -> list[Message]:
-        """Build messages for LLM.
+        """构建 LLM 消息。
         
         Args:
-            task: User task with available agents.
+            task: 包含可用 Agent 的用户任务。
             
         Returns:
-            List of messages.
+            消息列表。
         """
         return [
             Message(role="system", content=self._system_prompt),
@@ -100,18 +100,18 @@ class PlannerAgent(SimpleBaseAgent):
         ]
     
     def _parse_plan_json(self, content: str) -> dict[str, Any]:
-        """Parse and validate plan JSON.
+        """解析并验证计划 JSON。
         
         Args:
-            content: LLM response content.
+            content: LLM 响应内容。
             
         Returns:
-            Parsed JSON data.
+            解析后的 JSON 数据。
             
         Raises:
-            ValueError: If JSON is invalid.
+            ValueError: JSON 无效时。
         """
-        # Remove markdown code blocks if present
+        # 移除 markdown 代码块（如果存在）
         if content.startswith("```"):
             lines = content.split("\n")
             if lines[0].startswith("```"):
@@ -134,13 +134,13 @@ class PlannerAgent(SimpleBaseAgent):
         return data
     
     def _sanitize_error(self, error: str) -> str:
-        """Sanitize error message.
+        """清理错误消息。
         
         Args:
-            error: Raw error message.
+            error: 原始错误消息。
             
         Returns:
-            Sanitized error message.
+            清理后的错误消息。
         """
         if len(error) > 200:
             return error[:200] + "..."

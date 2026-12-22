@@ -18,23 +18,23 @@ class TaskRouter:
         llm: BaseLLM,
         registry: "AgentRegistry",
     ) -> None:
-        """Initialize router.
+        """初始化路由器。
 
         Args:
-            llm: LLM for making routing decisions.
-            registry: Agent registry.
+            llm: 用于路由决策的 LLM。
+            registry: Agent 注册表。
         """
         self._llm = llm
         self._registry = registry
 
     async def route(self, task: Task) -> RoutingDecision:
-        """Determine which agent should handle a task.
+        """确定哪个 Agent 应处理任务。
 
         Args:
-            task: Task to route.
+            task: 要路由的任务。
 
         Returns:
-            Routing decision with agent name and reason.
+            包含 Agent 名称和原因的路由决策。
         """
         agents = self._registry.list_agents()
 
@@ -45,7 +45,7 @@ class TaskRouter:
                 confidence=0.0,
             )
 
-        # If only one agent, route directly
+        # 如果只有一个 Agent，直接路由
         if len(agents) == 1:
             return RoutingDecision(
                 agent_name=agents[0].name,
@@ -53,7 +53,7 @@ class TaskRouter:
                 confidence=1.0,
             )
 
-        # Use LLM to decide routing
+        # 使用 LLM 决定路由
         return await self._llm_route(task, agents)
 
     async def _llm_route(
@@ -61,18 +61,18 @@ class TaskRouter:
         task: Task,
         agents: list[AgentInfo],
     ) -> RoutingDecision:
-        """Use LLM to route task.
+        """使用 LLM 路由任务。
 
         Args:
-            task: Task to route.
-            agents: Available agents.
+            task: 要路由的任务。
+            agents: 可用的 Agent。
 
         Returns:
-            Routing decision.
+            路由决策。
         """
         import json
 
-        # Build agent descriptions
+        # 构建 Agent 描述
         agent_descriptions = []
         for agent in agents:
             agent_descriptions.append({
@@ -105,19 +105,19 @@ Which agent should handle this task?"""
                 Message(role="user", content=user_message),
             ])
 
-            # Parse JSON response
+            # 解析 JSON 响应
             content = response.content.strip()
-            # Remove markdown code blocks if present
+            # 移除 markdown 代码块（如果存在）
             if content.startswith("```"):
                 content = content.split("\n", 1)[1]
                 content = content.rsplit("```", 1)[0]
 
             data = json.loads(content)
 
-            # Validate agent name
+            # 验证 Agent 名称
             agent_name = data.get("agent", "")
             if agent_name not in self._registry:
-                # Fallback to first agent
+                # 回退到第一个 Agent
                 agent_name = agents[0].name
 
             return RoutingDecision(
@@ -127,7 +127,7 @@ Which agent should handle this task?"""
             )
 
         except Exception as e:
-            # Fallback to first agent on error
+            # 出错时回退到第一个 Agent
             return RoutingDecision(
                 agent_name=agents[0].name,
                 reason=f"Routing error: {e}, using fallback",
@@ -135,21 +135,21 @@ Which agent should handle this task?"""
             )
 
     def route_by_capability(self, task: Task, capability: str) -> RoutingDecision | None:
-        """Route task by explicit capability requirement.
+        """按显式能力要求路由任务。
 
         Args:
-            task: Task to route.
-            capability: Required capability.
+            task: 要路由的任务。
+            capability: 所需能力。
 
         Returns:
-            Routing decision or None if no agent has the capability.
+            路由决策，如果没有 Agent 具有该能力则返回 None。
         """
         agents = self._registry.find_by_capability(capability)
 
         if not agents:
             return None
 
-        # Return first agent with capability
+        # 返回第一个具有该能力的 Agent
         return RoutingDecision(
             agent_name=agents[0].name,
             reason=f"Agent has required capability: {capability}",

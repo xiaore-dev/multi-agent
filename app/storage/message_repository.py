@@ -12,29 +12,29 @@ class MessageRepository:
     """Message 增删改查操作仓库。"""
 
     def __init__(self, db: Database | None = None) -> None:
-        """Initialize repository.
+        """初始化仓库。
 
         Args:
-            db: Database instance. If None, uses global instance.
+            db: 数据库实例。如果为 None，使用全局实例。
         """
         self._db = db
 
     @property
     def db(self) -> Database:
-        """Get database instance."""
+        """获取数据库实例。"""
         if self._db is None:
             from .database import get_database
             return get_database()
         return self._db
 
     def create(self, message: Message) -> Message:
-        """Create a new message in database.
+        """在数据库中创建新消息。
 
         Args:
-            message: Message to create.
+            message: 要创建的消息。
 
         Returns:
-            Created message.
+            创建的消息。
         """
         with self.db.session() as conn:
             conn.execute(
@@ -50,7 +50,7 @@ class MessageRepository:
                     message.created_at.isoformat(),
                 ),
             )
-            # Update session's updated_at timestamp
+            # 更新会话的 updated_at 时间戳
             conn.execute(
                 """
                 UPDATE sessions
@@ -62,13 +62,13 @@ class MessageRepository:
         return message
 
     def get_by_id(self, message_id: str) -> Message | None:
-        """Get message by ID.
+        """按 ID 获取消息。
 
         Args:
-            message_id: Message ID.
+            message_id: 消息 ID。
 
         Returns:
-            Message if found, None otherwise.
+            找到返回 Message，否则返回 None。
         """
         cursor = self.db.execute(
             """
@@ -89,15 +89,15 @@ class MessageRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> List[Message]:
-        """Get messages for a session, ordered by created_at ascending.
+        """获取会话的消息，按 created_at 升序排列。
 
         Args:
-            session_id: Session ID.
-            limit: Maximum number of messages to return.
-            offset: Number of messages to skip.
+            session_id: 会话 ID。
+            limit: 返回的最大消息数。
+            offset: 跳过的消息数。
 
         Returns:
-            List of messages.
+            消息列表。
         """
         cursor = self.db.execute(
             """
@@ -113,14 +113,14 @@ class MessageRepository:
         return [self._row_to_message(row) for row in rows]
 
     def get_all(self, limit: int = 100, offset: int = 0) -> List[Message]:
-        """Get all messages, ordered by created_at descending.
+        """获取所有消息，按 created_at 降序排列。
 
         Args:
-            limit: Maximum number of messages to return.
-            offset: Number of messages to skip.
+            limit: 返回的最大消息数。
+            offset: 跳过的消息数。
 
         Returns:
-            List of messages.
+            消息列表。
         """
         cursor = self.db.execute(
             """
@@ -135,13 +135,13 @@ class MessageRepository:
         return [self._row_to_message(row) for row in rows]
 
     def delete(self, message_id: str) -> bool:
-        """Delete message by ID.
+        """按 ID 删除消息。
 
         Args:
-            message_id: Message ID.
+            message_id: 消息 ID。
 
         Returns:
-            True if message was deleted, False if not found.
+            消息被删除返回 True，未找到返回 False。
         """
         with self.db.session() as conn:
             cursor = conn.execute(
@@ -151,13 +151,13 @@ class MessageRepository:
             return cursor.rowcount > 0
 
     def delete_by_session(self, session_id: str) -> int:
-        """Delete all messages for a session.
+        """删除会话的所有消息。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            Number of messages deleted.
+            删除的消息数量。
         """
         with self.db.session() as conn:
             cursor = conn.execute(
@@ -167,13 +167,13 @@ class MessageRepository:
             return cursor.rowcount
 
     def count(self, session_id: str | None = None) -> int:
-        """Get message count.
+        """获取消息数量。
 
         Args:
-            session_id: Optional session ID to filter by.
+            session_id: 可选的会话 ID 用于筛选。
 
         Returns:
-            Message count.
+            消息数量。
         """
         if session_id:
             cursor = self.db.execute(
@@ -185,13 +185,13 @@ class MessageRepository:
         return cursor.fetchone()[0]
 
     def _row_to_message(self, row: sqlite3.Row) -> Message:
-        """Convert database row to Message object.
+        """将数据库行转换为 Message 对象。
 
         Args:
-            row: Database row.
+            row: 数据库行。
 
         Returns:
-            Message instance.
+            Message 实例。
         """
         return Message(
             id=row["id"],

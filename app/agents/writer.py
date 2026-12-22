@@ -30,23 +30,23 @@ class WriterAgent(SimpleBaseAgent):
     """
     
     def __init__(self, llm: BaseLLM, name: str = "writer") -> None:
-        """Initialize WriterAgent.
+        """初始化 WriterAgent。
         
         Args:
-            llm: LLM client for generating responses.
-            name: Agent name (default: "writer").
+            llm: 用于生成响应的 LLM 客户端。
+            name: Agent 名称（默认："writer"）。
         """
         super().__init__(name=name, llm=llm)
         self._system_prompt = get_system_prompt("writer")
     
     async def run(self, task: str) -> AgentResult:
-        """Execute a writing task.
+        """执行写作任务。
         
         Args:
-            task: The writing task, typically with research context included.
+            task: 写作任务，通常包含研究上下文。
             
         Returns:
-            AgentResult with the written report.
+            包含撰写报告的 AgentResult。
         """
         # Handle empty task
         if not task or not task.strip():

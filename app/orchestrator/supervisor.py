@@ -1,14 +1,14 @@
-"""Supervisor for orchestrating multi-agent execution.
+"""多 Agent 执行协调器。
 
-Stage 2: Sequential execution with dependency order.
-Stage 3: Concurrent execution with DAG-based scheduling.
+Stage 2：按依赖顺序执行。
+Stage 3：基于 DAG 的并发调度执行。
 
-Features:
-- DAG-based dependency scheduling
-- Concurrent execution of independent steps
-- Configurable max concurrency
-- Step timeout support
-- Failure isolation between branches
+特性：
+- 基于 DAG 的依赖调度
+- 独立步骤并发执行
+- 可配置最大并发数
+- 步骤超时支持
+- 分支间故障隔离
 """
 
 import asyncio
@@ -29,21 +29,21 @@ class SupervisorError(Exception):
 
 
 class Supervisor:
-    """Orchestrates multi-agent task execution.
+    """协调多 Agent 任务执行。
     
-    Execution flow:
-    1. Receive user task
-    2. Create AgentState
-    3. Call Planner to generate TaskPlan
-    4. Execute steps with DAG-based concurrent scheduling
-    5. Record execution results
-    6. Synthesize final answer
+    执行流程：
+    1. 接收用户任务
+    2. 创建 AgentState
+    3. 调用 Planner 生成 TaskPlan
+    4. 使用基于 DAG 的并发调度执行步骤
+    5. 记录执行结果
+    6. 综合最终答案
     
-    Stage 3 Features:
-    - Concurrent execution of independent steps
-    - Configurable max_concurrent limit
-    - Per-step timeout
-    - Failure isolation between branches
+    Stage 3 特性：
+    - 独立步骤并发执行
+    - 可配置 max_concurrent 限制
+    - 每步骤超时
+    - 分支间故障隔离
     """
     
     def __init__(
@@ -53,13 +53,13 @@ class Supervisor:
         max_concurrent: int = 3,
         step_timeout: float = 300.0,
     ) -> None:
-        """Initialize Supervisor.
+        """初始化 Supervisor。
         
         Args:
-            llm: LLM client for planning.
-            registry: Agent registry. If None, creates new one.
-            max_concurrent: Maximum number of concurrent step executions.
-            step_timeout: Timeout in seconds for each step.
+            llm: 用于规划的 LLM 客户端。
+            registry: Agent 注册表。如果为 None，则创建新的。
+            max_concurrent: 最大并发步骤执行数。
+            step_timeout: 每个步骤的超时时间（秒）。
         """
         self._llm = llm
         self._registry = registry or AgentRegistry()
@@ -69,7 +69,7 @@ class Supervisor:
     
     @property
     def registry(self) -> AgentRegistry:
-        """Get agent registry."""
+        """获取 Agent 注册表。"""
         return self._registry
     
     def register_agent(
@@ -78,59 +78,59 @@ class Supervisor:
         description: str = "",
         capabilities: list[str] | None = None,
     ) -> None:
-        """Register an agent with the supervisor.
+        """向 Supervisor 注册 Agent。
         
         Args:
-            agent: Agent to register.
-            description: Agent description.
-            capabilities: Agent capabilities.
+            agent: 要注册的 Agent。
+            description: Agent 描述。
+            capabilities: Agent 能力列表。
         """
         self._registry.register(agent, description, capabilities)
         logger.info(f"[Supervisor] Registered agent: {agent.name}")
     
     async def execute(self, task: str | Task) -> AgentState:
-        """Execute a user task.
+        """执行用户任务。
         
         Args:
-            task: User's task description.
+            task: 用户任务描述。
             
         Returns:
-            AgentState with execution results.
+            包含执行结果的 AgentState。
             
         Raises:
-            SupervisorError: If execution fails critically.
+            SupervisorError: 执行严重失败时。
         """
-        # Handle both string and Task object
+        # 处理字符串和 Task 对象
         if isinstance(task, Task):
             task_str = task.description
         else:
             task_str = task
         logger.info(f"[Supervisor] Starting execution: {task_str[:100]}...")
         
-        # 1. Create AgentState
+        # 1. 创建 AgentState
         state = AgentState(original_task=task_str)
         
         try:
-            # 2. Generate TaskPlan
+            # 2. 生成 TaskPlan
             logger.info("[Supervisor] Generating plan...")
             state.plan = await self._planner.plan(task_str)
             logger.info(f"[Supervisor] Plan created with {len(state.plan.steps)} steps")
             
-            # 3. Execute steps
+            # 3. 执行步骤
             await self._execute_plan(state)
             
-            # 4. Check for failures
+            # 4. 检查失败
             if state.has_failures():
                 logger.warning("[Supervisor] Some steps failed")
                 failed = state.get_failed_steps()
                 failed_steps = [r.step_id for r in failed]
                 logger.warning(f"[Supervisor] Failed steps: {failed_steps}")
             
-            # 5. Synthesize final answer if we have results
+            # 5. 如果有结果则综合最终答案
             if state.plan and state.plan.all_completed():
                 await self._synthesize_final_answer(state)
             elif not state.has_failures():
-                # No failures but not all completed - this shouldn't happen
+                # 无失败但未全部完成 - 不应发生
                 logger.error("[Supervisor] Unexpected state: not all completed but no failures")
             
         except PlannerError as e:
@@ -143,31 +143,31 @@ class Supervisor:
         return state
     
     async def _execute_plan(self, state: AgentState) -> None:
-        """Execute all steps in the plan with concurrent scheduling.
+        """使用并发调度执行计划中的所有步骤。
         
-        Uses DAG-based scheduling to execute independent steps concurrently.
-        Steps with dependencies wait for their dependencies to complete.
+        使用基于 DAG 的调度来并发执行独立步骤。
+        有依赖关系的步骤等待其依赖项完成。
         
         Args:
-            state: Current execution state.
+            state: 当前执行状态。
         """
         if not state.plan:
             return
         
-        # Semaphore for limiting concurrency
+        # 用于限制并发的信号量
         semaphore = asyncio.Semaphore(self._max_concurrent)
         
-        # Track running tasks
+        # 跟踪运行中的任务
         running_tasks: dict[str, asyncio.Task] = {}
         
-        # Keep executing until all steps are done or no progress
-        max_iterations = len(state.plan.steps) * 3 + 10  # Safety limit
+        # 持续执行直到所有步骤完成或无进展
+        max_iterations = len(state.plan.steps) * 3 + 10  # 安全限制
         iteration = 0
         
         while not self._is_execution_complete(state) and iteration < max_iterations:
             iteration += 1
             
-            # Check for steps blocked by failures
+            # 检查被失败阻塞的步骤
             blocked = state.plan.get_blocked_steps()
             for step in blocked:
                 step.status = "skipped"
@@ -180,19 +180,19 @@ class Supervisor:
                 state.add_execution_record(record)
                 logger.warning(f"[Supervisor] Step {step.step_id} skipped due to failed dependency")
             
-            # Get steps ready to execute
+            # 获取准备执行的步骤
             ready_steps = state.plan.get_ready_steps()
             
-            # Filter out already running steps
+            # 过滤掉已运行的步骤
             ready_steps = [s for s in ready_steps if s.step_id not in running_tasks]
             
-            # Start new tasks up to concurrency limit
+            # 启动新任务直到达到并发限制
             tasks_started_this_iteration = 0
             for step in ready_steps:
                 if len(running_tasks) >= self._max_concurrent:
                     break
                 
-                # Create task for this step
+                # 为此步骤创建任务
                 task = asyncio.create_task(
                     self._execute_step_with_semaphore(state, step, semaphore)
                 )
@@ -200,22 +200,22 @@ class Supervisor:
                 logger.info(f"[Supervisor] Started task for step {step.step_id}")
                 tasks_started_this_iteration += 1
             
-            # If we have running tasks, wait for at least one to complete
+            # 如果有运行中的任务，等待至少一个完成
             if running_tasks:
                 done, _ = await asyncio.wait(
                     running_tasks.values(),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 
-                # Remove completed tasks
+                # 移除已完成的任务
                 for step_id, task in list(running_tasks.items()):
                     if task in done:
                         del running_tasks[step_id]
                 
-                # Continue the loop to check for newly ready steps
+                # 继续循环检查新准备好的步骤
                 continue
             
-            # Check if we're stuck (no ready steps, no running tasks)
+            # 检查是否卡住（无准备好的步骤，无运行中的任务）
             if not ready_steps and not running_tasks:
                 if state.has_failures():
                     logger.warning("[Supervisor] Cannot make progress due to failures")
@@ -227,16 +227,16 @@ class Supervisor:
         if iteration >= max_iterations:
             logger.warning("[Supervisor] Reached max iterations")
         
-        # Cancel any remaining running tasks
+        # 取消所有剩余的运行中任务
         for step_id, task in running_tasks.items():
             if not task.done():
                 task.cancel()
                 logger.warning(f"[Supervisor] Cancelled task {step_id}")
     
     def _is_execution_complete(self, state: AgentState) -> bool:
-        """Check if execution is complete.
+        """检查执行是否完成。
         
-        Returns True if all steps are completed, failed, or skipped.
+        如果所有步骤已完成、失败或跳过，则返回 True。
         """
         if not state.plan:
             return True
@@ -250,16 +250,16 @@ class Supervisor:
         step,
         semaphore: asyncio.Semaphore,
     ) -> None:
-        """Execute a step with semaphore and timeout.
+        """使用信号量和超时执行步骤。
         
         Args:
-            state: Current execution state.
-            step: TaskStep to execute.
-            semaphore: Semaphore for concurrency control.
+            state: 当前执行状态。
+            step: 要执行的 TaskStep。
+            semaphore: 用于并发控制的信号量。
         """
         async with semaphore:
             try:
-                # Execute with timeout
+                # 带超时执行
                 await asyncio.wait_for(
                     self._execute_step(state, step),
                     timeout=self._step_timeout,
@@ -289,7 +289,7 @@ class Supervisor:
                 )
                 state.add_execution_record(record)
                 logger.warning(f"[Supervisor] Step {step.step_id} cancelled")
-                raise  # Re-raise to properly handle cancellation
+                raise  # 重新抛出以正确处理取消
             
             except Exception as e:
                 step.status = "failed"
@@ -305,28 +305,28 @@ class Supervisor:
                 logger.error(f"[Supervisor] Step {step.step_id} error: {e}")
     
     async def _execute_step(self, state: AgentState, step) -> None:
-        """Execute a single step.
+        """执行单个步骤。
         
         Args:
-            state: Current execution state.
-            step: TaskStep to execute.
+            state: 当前执行状态。
+            step: 要执行的 TaskStep。
         """
         logger.info(f"[Supervisor] Executing step: {step.step_id} ({step.agent_name})")
         
-        # Mark step as running
+        # 标记步骤为运行中
         step.status = "running"
         
         try:
-            # Get agent
+            # 获取 Agent
             agent = self._registry.get(step.agent_name)
             
-            # Prepare input
+            # 准备输入
             input_data = self._prepare_step_input(state, step)
             
-            # Execute agent
+            # 执行 Agent
             result = await agent.run(input_data)
             
-            # Record result
+            # 记录结果
             if result.is_success:
                 step.status = "completed"
                 step.output_data = result.content
@@ -382,20 +382,20 @@ class Supervisor:
             logger.error(f"[Supervisor] Step {step.step_id} exception: {e}")
     
     def _prepare_step_input(self, state: AgentState, step) -> str:
-        """Prepare input for a step based on dependencies.
+        """根据依赖关系准备步骤输入。
         
         Args:
-            state: Current execution state.
-            step: TaskStep to prepare input for.
+            state: 当前执行状态。
+            step: 要准备输入的 TaskStep。
             
         Returns:
-            Input string for the agent.
+            Agent 的输入字符串。
         """
-        # If no dependencies, use original task
+        # 如果无依赖，使用原始任务
         if not step.dependencies:
             return step.description
         
-        # Otherwise, include outputs from dependencies
+        # 否则，包含依赖项的输出
         parts = [f"Task: {step.description}"]
         
         for dep_id in step.dependencies:
@@ -407,26 +407,26 @@ class Supervisor:
         return "\n".join(parts)
     
     async def _synthesize_final_answer(self, state: AgentState) -> None:
-        """Call WriterAgent to synthesize final answer.
+        """调用 WriterAgent 综合最终答案。
         
-        If a writer step already exists in the plan, use its output directly.
-        Otherwise, call WriterAgent to synthesize from all results.
+        如果计划中已存在 writer 步骤，直接使用其输出。
+        否则，调用 WriterAgent 从所有结果中综合。
         
         Args:
-            state: Current execution state.
+            state: 当前执行状态。
         """
-        # Check if writer was already a step in the plan
+        # 检查 writer 是否已是计划中的步骤
         if state.plan:
             for step in state.plan.steps:
                 if step.agent_name == "writer" and step.is_completed and step.output_data:
-                    # Writer already executed, use its output as final answer
+                    # Writer 已执行，使用其输出作为最终答案
                     state.final_answer = step.output_data
                     logger.info("[Supervisor] Using writer step output as final answer")
                     return
         
         if "writer" not in self._registry:
             logger.warning("[Supervisor] No writer agent registered, skipping synthesis")
-            # Use the last step's output as final answer
+            # 使用最后步骤的输出作为最终答案
             if state.plan and state.plan.steps:
                 last_step = state.plan.steps[-1]
                 state.final_answer = last_step.output_data
@@ -437,7 +437,7 @@ class Supervisor:
         try:
             writer = self._registry.get("writer")
             
-            # Gather all results
+            # 收集所有结果
             results = []
             for record in state.execution_records:
                 if record.status == "success" and record.output_result:
@@ -448,7 +448,7 @@ class Supervisor:
                 logger.warning("[Supervisor] No results to synthesize")
                 return
             
-            # Create synthesis task
+            # 创建综合任务
             synthesis_task = f"""Based on the following research results, create a comprehensive report:
 
 Original Task: {state.original_task}
@@ -465,14 +465,14 @@ Please synthesize these findings into a well-structured final report."""
                 logger.info("[Supervisor] Final answer synthesized")
             else:
                 logger.warning(f"[Supervisor] Writer failed: {result.error}")
-                # Fallback to raw results
+                # 回退到原始结果
                 state.final_answer = "\n\n".join(results)
                 
         except Exception as e:
             logger.error(f"[Supervisor] Synthesis failed: {e}")
     
     async def close(self) -> None:
-        """Close Supervisor and all registered agents."""
+        """关闭 Supervisor 和所有已注册的 Agent。"""
         for agent_name in self._registry.list_agent_names():
             agent = self._registry.get(agent_name)
             if hasattr(agent, "close"):

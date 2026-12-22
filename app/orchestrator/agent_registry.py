@@ -9,25 +9,25 @@ if TYPE_CHECKING:
 
 
 class AgentNotFoundError(Exception):
-    """Raised when an agent is not found in the registry."""
+    """在注册表中未找到 Agent 时抛出。"""
     pass
 
 
 class AgentAlreadyRegisteredError(Exception):
-    """Raised when attempting to register an agent with a name that's already registered."""
+    """尝试使用已注册的名称注册 Agent 时抛出。"""
     pass
 
 
 class AgentRegistry:
-    """Registry for managing agents.
+    """Agent 管理注册表。
     
-    Supports both SimpleBaseAgent (Stage 1) and BaseAgent (Stage 2+).
+    支持 SimpleBaseAgent (Stage 1) 和 BaseAgent (Stage 2+)。
     
-    Features:
-    - Register and retrieve agents by name
-    - Prevent duplicate registrations
-    - Clear error messages when agent not found
-    - List all registered agents
+    特性：
+    - 按名称注册和获取 Agent
+    - 防止重复注册
+    - Agent 未找到时提供清晰的错误信息
+    - 列出所有已注册 Agent
     """
     
     def __init__(self) -> None:
@@ -41,15 +41,15 @@ class AgentRegistry:
         description: str = "",
         capabilities: list[str] | None = None,
     ) -> None:
-        """Register an agent.
+        """注册 Agent。
         
         Args:
-            agent: Agent instance to register.
-            description: Agent description.
-            capabilities: List of agent capabilities.
+            agent: 要注册的 Agent 实例。
+            description: Agent 描述。
+            capabilities: Agent 能力列表。
             
         Raises:
-            AgentAlreadyRegisteredError: If an agent with this name is already registered.
+            AgentAlreadyRegisteredError: 如果同名 Agent 已注册。
         """
         if agent.name in self._agents:
             raise AgentAlreadyRegisteredError(
@@ -59,7 +59,7 @@ class AgentRegistry:
         
         self._agents[agent.name] = agent
         
-        # Get tool names from agent if it has tools
+        # 如果 Agent 有工具，获取工具名称
         tool_names: list[str] = []
         if hasattr(agent, "tools") and agent.tools is not None:
             tool_names = [t.name for t in agent.tools.list_tools()]
@@ -72,13 +72,13 @@ class AgentRegistry:
         )
 
     def unregister(self, name: str) -> bool:
-        """Unregister an agent by name.
+        """按名称注销 Agent。
 
         Args:
-            name: Agent name.
+            name: Agent 名称。
 
         Returns:
-            True if agent was removed, False if not found.
+            Agent 被移除返回 True，未找到返回 False。
         """
         if name in self._agents:
             del self._agents[name]
@@ -87,16 +87,16 @@ class AgentRegistry:
         return False
 
     def get(self, name: str) -> "BaseAgent | SimpleBaseAgent":
-        """Get agent by name.
+        """按名称获取 Agent。
 
         Args:
-            name: Agent name.
+            name: Agent 名称。
 
         Returns:
-            Agent instance.
+            Agent 实例。
             
         Raises:
-            AgentNotFoundError: If agent is not registered.
+            AgentNotFoundError: Agent 未注册时。
         """
         if name not in self._agents:
             available = list(self._agents.keys())
@@ -107,58 +107,58 @@ class AgentRegistry:
         return self._agents[name]
 
     def get_info(self, name: str) -> AgentInfo | None:
-        """Get agent info by name.
+        """按名称获取 Agent 信息。
 
         Args:
-            name: Agent name.
+            name: Agent 名称。
 
         Returns:
-            AgentInfo if found, None otherwise.
+            找到返回 AgentInfo，否则返回 None。
         """
         return self._info.get(name)
 
     def list_agents(self) -> list[AgentInfo]:
-        """List all registered agents.
+        """列出所有已注册的 Agent。
 
         Returns:
-            List of agent info.
+            Agent 信息列表。
         """
         return list(self._info.values())
 
     def list_agent_names(self) -> list[str]:
-        """List all registered agent names.
+        """列出所有已注册的 Agent 名称。
 
         Returns:
-            List of agent names.
+            Agent 名称列表。
         """
         return list(self._agents.keys())
 
     def find_by_capability(self, capability: str) -> list[AgentInfo]:
-        """Find agents by capability.
+        """按能力查找 Agent。
 
         Args:
-            capability: Capability to search for.
+            capability: 要搜索的能力。
 
         Returns:
-            List of agents with the capability.
+            具有该能力的 Agent 列表。
         """
         return [info for info in self._info.values() if info.can_handle(capability)]
 
     def has_agent(self, name: str) -> bool:
-        """Check if an agent is registered.
+        """检查 Agent 是否已注册。
 
         Args:
-            name: Agent name.
+            name: Agent 名称。
 
         Returns:
-            True if agent is registered.
+            Agent 已注册返回 True。
         """
         return name in self._agents
 
     def __contains__(self, name: str) -> bool:
-        """Check if agent is registered."""
+        """检查 Agent 是否已注册。"""
         return name in self._agents
 
     def __len__(self) -> int:
-        """Get number of registered agents."""
+        """获取已注册 Agent 数量。"""
         return len(self._agents)

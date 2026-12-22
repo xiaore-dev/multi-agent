@@ -1,4 +1,4 @@
-"""Orchestrator module."""
+"""Orchestrator 模块。"""
 
 from .agent_registry import (
     AgentAlreadyRegisteredError,
@@ -21,22 +21,22 @@ from .schemas import (
 from .supervisor import Supervisor
 
 __all__ = [
-    # Registry
+    # 注册表
     "AgentRegistry",
     "AgentNotFoundError",
     "AgentAlreadyRegisteredError",
-    # Router
+    # 路由器
     "TaskRouter",
     # Supervisor
     "Supervisor",
-    # Schemas (Stage 1)
+    # 数据结构 (Stage 1)
     "Task",
     "TaskStatus",
     "TaskPriority",
     "AgentInfo",
     "RoutingDecision",
     "OrchestratorResponse",
-    # Schemas (Stage 2)
+    # 数据结构 (Stage 2)
     "TaskStep",
     "TaskPlan",
     "ExecutionRecord",

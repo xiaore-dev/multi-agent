@@ -20,12 +20,12 @@ class ChatService:
         supervisor: Supervisor,
         system_prompt: str = "You are a helpful assistant.",
     ) -> None:
-        """Initialize chat service.
+        """初始化聊天服务。
 
         Args:
-            session_service: Session service for persistence.
-            supervisor: Supervisor for agent orchestration.
-            system_prompt: Default system prompt.
+            session_service: 用于持久化的会话服务。
+            supervisor: 用于 Agent 编排的 Supervisor。
+            system_prompt: 默认系统提示词。
         """
         self._session_service = session_service
         self._supervisor = supervisor
@@ -33,17 +33,17 @@ class ChatService:
 
     @property
     def supervisor(self) -> Supervisor:
-        """Get the supervisor."""
+        """获取 Supervisor。"""
         return self._supervisor
 
     def create_session(self, title: str | None = None) -> Session:
-        """Create a new chat session.
+        """创建新的聊天会话。
 
         Args:
-            title: Optional session title.
+            title: 可选的会话标题。
 
         Returns:
-            Created session.
+            创建的会话。
         """
         session = self._session_service.create_session(title=title)
 
@@ -57,36 +57,36 @@ class ChatService:
         return session
 
     def get_session(self, session_id: str) -> Session | None:
-        """Get session by ID.
+        """按 ID 获取会话。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            Session if found, None otherwise.
+            找到返回 Session，否则返回 None。
         """
         return self._session_service.get_session(session_id)
 
     def list_sessions(self, limit: int = 50, offset: int = 0) -> List[Session]:
-        """List all sessions.
+        """列出所有会话。
 
         Args:
-            limit: Maximum number of sessions.
-            offset: Offset for pagination.
+            limit: 最大会话数。
+            offset: 分页偏移量。
 
         Returns:
-            List of sessions.
+            会话列表。
         """
         return self._session_service.list_sessions(limit=limit, offset=offset)
 
     def delete_session(self, session_id: str) -> bool:
-        """Delete a session.
+        """删除会话。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            True if deleted.
+            删除成功返回 True。
         """
         return self._session_service.delete_session(session_id)
 
@@ -95,24 +95,24 @@ class ChatService:
         session_id: str,
         user_message: str,
     ) -> tuple[Message, Message]:
-        """Send a user message and get assistant response.
+        """发送用户消息并获取助手响应。
 
         Args:
-            session_id: Session ID.
-            user_message: User message content.
+            session_id: 会话 ID。
+            user_message: 用户消息内容。
 
         Returns:
-            Tuple of (user_message, assistant_message).
+            (user_message, assistant_message) 元组。
 
         Raises:
-            ValueError: If session not found.
+            ValueError: 会话未找到时。
         """
-        # Verify session exists
+        # 验证会话是否存在
         session = self._session_service.get_session(session_id)
         if session is None:
             raise ValueError(f"Session not found: {session_id}")
 
-        # Save user message
+        # 保存用户消息
         saved_user_message = self._session_service.add_message(
             session_id=session_id,
             role="user",
@@ -122,17 +122,17 @@ class ChatService:
         if saved_user_message is None:
             raise ValueError("Failed to save user message")
 
-        # Get conversation history
+        # 获取对话历史
         messages = self._session_service.get_messages(session_id)
 
-        # Convert to LLM messages for context
+        # 转换为 LLM 消息作为上下文
         context = self._build_context(messages)
 
-        # Execute task via supervisor
+        # 通过 supervisor 执行任务
         task = Task.create(description=user_message)
         response = await self._supervisor.execute(task)
 
-        # Save assistant response
+        # 保存助手响应
         assistant_message = self._session_service.add_message(
             session_id=session_id,
             role="assistant",
@@ -149,14 +149,14 @@ class ChatService:
         user_message: str,
         session_id: str | None = None,
     ) -> str:
-        """Simple interface to send message and get response.
+        """发送消息并获取响应的简单接口。
 
         Args:
-            user_message: User message content.
-            session_id: Optional session ID. If None, creates new session.
+            user_message: 用户消息内容。
+            session_id: 可选的会话 ID。如果为 None，创建新会话。
 
         Returns:
-            Assistant response content.
+            助手响应内容。
         """
         if session_id is None:
             session = self.create_session()
@@ -166,35 +166,35 @@ class ChatService:
         return assistant_message.content
 
     def get_history(self, session_id: str) -> List[Message]:
-        """Get conversation history for a session.
+        """获取会话的对话历史。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            List of messages.
+            消息列表。
         """
         return self._session_service.get_messages(session_id)
 
     def clear_history(self, session_id: str) -> int:
-        """Clear conversation history for a session.
+        """清除会话的对话历史。
 
         Args:
-            session_id: Session ID.
+            session_id: 会话 ID。
 
         Returns:
-            Number of messages deleted.
+            删除的消息数量。
         """
         return self._session_service.clear_messages(session_id)
 
     def _build_context(self, messages: List[Message]) -> List[LLMMessage]:
-        """Build LLM context from stored messages.
+        """从存储的消息构建 LLM 上下文。
 
         Args:
-            messages: Stored messages.
+            messages: 存储的消息。
 
         Returns:
-            List of LLM messages.
+            LLM 消息列表。
         """
         context = []
         for msg in messages:
@@ -206,7 +206,7 @@ class ChatService:
         return context
 
     async def close(self) -> None:
-        """Close chat service and release resources."""
+        """关闭聊天服务并释放资源。"""
         await self._supervisor.close()
 
     async def __aenter__(self) -> "ChatService":

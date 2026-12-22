@@ -59,7 +59,7 @@ class TestAgentResult:
 
     def test_success_without_content_raises(self) -> None:
         """Test that success without content raises validation error."""
-        with pytest.raises(ValidationError, match="must have valid content"):
+        with pytest.raises(ValidationError, match="有效内容"):
             AgentResult(
                 agent_name="test_agent",
                 status="success",
@@ -68,7 +68,7 @@ class TestAgentResult:
 
     def test_success_with_whitespace_content_raises(self) -> None:
         """Test that success with whitespace-only content raises validation error."""
-        with pytest.raises(ValidationError, match="must have valid content"):
+        with pytest.raises(ValidationError, match="有效内容"):
             AgentResult(
                 agent_name="test_agent",
                 status="success",
@@ -77,7 +77,7 @@ class TestAgentResult:
 
     def test_failed_without_error_raises(self) -> None:
         """Test that failed without error raises validation error."""
-        with pytest.raises(ValidationError, match="should provide error message"):
+        with pytest.raises(ValidationError, match="错误信息"):
             AgentResult(
                 agent_name="test_agent",
                 status="failed",
@@ -101,7 +101,7 @@ class TestAgentResult:
         )
 
         assert "Traceback" not in result.error
-        assert "internal error" in result.error.lower()
+        assert "内部错误" in result.error
 
     def test_exception_keyword_sanitized(self) -> None:
         """Test that exception keywords are sanitized."""
@@ -112,7 +112,7 @@ class TestAgentResult:
         )
 
         assert "Exception" not in result.error
-        assert "internal error" in result.error.lower()
+        assert "内部错误" in result.error
 
     def test_normal_error_not_sanitized(self) -> None:
         """Test that normal error messages are not sanitized."""

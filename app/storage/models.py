@@ -20,13 +20,13 @@ class Session:
 
     @classmethod
     def create(cls, title: str | None = None) -> "Session":
-        """Create a new session with generated ID and timestamps.
+        """创建带有生成 ID 和时间戳的新会话。
 
         Args:
-            title: Optional session title.
+            title: 可选的会话标题。
 
         Returns:
-            New Session instance.
+            新 Session 实例。
         """
         now = datetime.now()
         return cls(
@@ -37,7 +37,7 @@ class Session:
         )
 
     def to_dict(self) -> dict:
-        """Convert to dictionary for serialization."""
+        """转换为字典以便序列化。"""
         return {
             "id": self.id,
             "title": self.title,
@@ -47,13 +47,13 @@ class Session:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Session":
-        """Create from dictionary.
+        """从字典创建。
 
         Args:
-            data: Dictionary with session data.
+            data: 包含会话数据的字典。
 
         Returns:
-            Session instance.
+            Session 实例。
         """
         return cls(
             id=data["id"],
@@ -80,15 +80,15 @@ class Message:
         role: MessageRole,
         content: str,
     ) -> "Message":
-        """Create a new message with generated ID and timestamp.
+        """创建带有生成 ID 和时间戳的新消息。
 
         Args:
-            session_id: ID of the session this message belongs to.
-            role: Message role (system, user, assistant).
-            content: Message content.
+            session_id: 此消息所属会话的 ID。
+            role: 消息角色（system、user、assistant）。
+            content: 消息内容。
 
         Returns:
-            New Message instance.
+            新 Message 实例。
         """
         return cls(
             id=str(uuid.uuid4()),
@@ -99,7 +99,7 @@ class Message:
         )
 
     def to_dict(self) -> dict:
-        """Convert to dictionary for serialization."""
+        """转换为字典以便序列化。"""
         return {
             "id": self.id,
             "session_id": self.session_id,

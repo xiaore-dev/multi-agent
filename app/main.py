@@ -17,7 +17,7 @@ from app.ui.components import render_execution_status, render_empty_state
 
 
 def init_session_state() -> None:
-    """Initialize Streamlit session state."""
+    """初始化 Streamlit 会话状态。"""
     if "chat_service" not in st.session_state:
         st.session_state.chat_service = None
     if "current_session_id" not in st.session_state:
@@ -27,27 +27,27 @@ def init_session_state() -> None:
 
 
 def create_supervisor_agent() -> SupervisorAgent:
-    """Create SupervisorAgent with sub-agents.
+    """创建带有子 Agent 的 SupervisorAgent。
 
     Returns:
-        Configured SupervisorAgent with registered sub-agents.
+        配置好并注册了子 Agent 的 SupervisorAgent。
     """
     settings = get_settings()
     llm = CloudLLM(settings)
 
-    # Create supervisor (parent agent)
+    # 创建 supervisor（父 Agent）
     supervisor = SupervisorAgent(
         llm=llm,
         max_concurrent=settings.supervisor_max_concurrent,
         step_timeout=settings.supervisor_step_timeout,
     )
 
-    # Create sub-agents
+    # 创建子 Agent
     planner = PlannerAgent(llm)
     researcher = ResearchAgent(llm)
     writer = WriterAgent(llm)
 
-    # Register sub-agents with supervisor
+    # 向 supervisor 注册子 Agent
     supervisor.register_sub_agent(
         planner,
         description="任务规划，将复杂任务拆解为可执行步骤",
@@ -68,16 +68,16 @@ def create_supervisor_agent() -> SupervisorAgent:
 
 
 def create_chat_service() -> ChatService:
-    """Create chat service with SupervisorAgent.
+    """使用 SupervisorAgent 创建聊天服务。
 
     Returns:
-        Configured ChatService.
+        配置好的 ChatService。
     """
     settings = get_settings()
     llm = CloudLLM(settings)
     supervisor = create_supervisor_agent()
 
-    # Build service with supervisor agent
+    # 使用 supervisor agent 构建服务
     builder = ChatServiceBuilder()
     service = (
         builder
@@ -90,10 +90,10 @@ def create_chat_service() -> ChatService:
 
 
 async def get_chat_service() -> ChatService:
-    """Get or create chat service.
+    """获取或创建聊天服务。
 
     Returns:
-        ChatService instance.
+        ChatService 实例。
     """
     if st.session_state.chat_service is None:
         st.session_state.chat_service = create_chat_service()
@@ -101,24 +101,24 @@ async def get_chat_service() -> ChatService:
 
 
 def render_sidebar(chat_service: ChatService) -> None:
-    """Render sidebar with session list."""
+    """渲染带有会话列表的侧边栏。"""
     with st.sidebar:
         st.title("AgentHub")
         st.caption("Multi-Agent Assistant")
         st.markdown("---")
 
-        # Agent info - show sub-agents
+        # Agent 信息 - 显示子 Agent
         st.subheader("Active Agents")
         supervisor = chat_service.supervisor
         if hasattr(supervisor, "registry"):
             for info in supervisor.registry.list_agents():
-                # Exclude planner from display
+                # 从显示中排除 planner
                 if info.name == "planner":
                     continue
                 st.caption(f"*{info.name}*: {info.description[:40]}...")
         st.markdown("---")
 
-        # New session button
+        # 新会话按钮
         if st.button("New Chat", use_container_width=True):
             session = chat_service.create_session()
             st.session_state.current_session_id = session.id
@@ -126,7 +126,7 @@ def render_sidebar(chat_service: ChatService) -> None:
 
         st.markdown("---")
 
-        # Session list
+        # 会话列表
         st.subheader("Sessions")
         sessions = chat_service.list_sessions(limit=20)
 
@@ -153,7 +153,7 @@ def render_sidebar(chat_service: ChatService) -> None:
 
 
 def render_chat(chat_service: ChatService) -> None:
-    """Render main chat area."""
+    """渲染主聊天区域。"""
     if not st.session_state.current_session_id:
         render_empty_state()
         return
@@ -167,7 +167,7 @@ def render_chat(chat_service: ChatService) -> None:
         st.rerun()
         return
 
-    # Title
+    # 标题
     title = session.title or "New Chat"
     st.title(f"{title}")
 
@@ -227,7 +227,7 @@ def render_chat(chat_service: ChatService) -> None:
 
 
 def main() -> None:
-    """Main entry point."""
+    """主入口点。"""
     st.set_page_config(
         page_title="AgentHub",
         page_icon="",

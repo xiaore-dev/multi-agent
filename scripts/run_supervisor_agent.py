@@ -9,7 +9,7 @@ from app.core.llm import CloudLLM
 
 
 async def main():
-    """Test SupervisorAgent with sub-agents."""
+    """使用子 Agent 测试 SupervisorAgent。"""
     print("=" * 60)
     print("Testing SupervisorAgent (Parent Agent)")
     print("=" * 60)
@@ -17,10 +17,10 @@ async def main():
     settings = get_settings()
     llm = CloudLLM(settings)
     
-    # Create supervisor (parent agent)
+    # 创建 supervisor（父 Agent）
     supervisor = SupervisorAgent(llm)
     
-    # Create sub-agents
+    # 创建子 Agent
     planner = PlannerAgent(llm)
     researcher = ResearchAgent(llm)
     writer = WriterAgent(llm)

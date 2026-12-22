@@ -52,7 +52,7 @@ class TestPlannerAgent:
             result = await agent.run("")
             
             assert result.is_failed
-            assert "空" in result.error  # 中文错误消息
+            assert "空" in result.error
 
     @pytest.mark.asyncio
     async def test_run_success(self):
@@ -153,7 +153,7 @@ class TestSupervisorAgent:
             result = await agent.run("")
             
             assert result.is_failed
-            assert "空" in result.error  # 中文错误消息
+            assert "有效" in result.error
 
     @pytest.mark.asyncio
     async def test_run_without_agents(self):
@@ -172,7 +172,7 @@ class TestSupervisorAgent:
             result = await supervisor.run("测试任务")
             
             assert result.is_failed
-            assert "Agent" in result.error  # 找不到合适的 Agent
+            assert "抱歉" in result.error  # 找不到合适的 Agent
 
     @pytest.mark.asyncio
     async def test_run_simple_task_direct(self):

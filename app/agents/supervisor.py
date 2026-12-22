@@ -4,7 +4,8 @@
 1. 意图识别：规则引擎 + LLM 混合分析
 2. 路由决策：决定是直接执行还是走 Planner 规划
 3. 任务分发：协调子 Agent 执行
-4. 结果综合：汇总各 Agent 输出
+4. 质量检查：智能检查 Agent 输出质量
+5. 结果综合：汇总各 Agent 输出
 """
 
 import asyncio
@@ -26,41 +27,131 @@ logger = logging.getLogger(__name__)
 class IntentType:
     """意图类型枚举。"""
     
-    SIMPLE_QA = "simple_qa"           # 简单问答，直接执行
-    COMPLEX_TASK = "complex_task"     # 复杂任务，需要规划
-    RESEARCH = "research"             # 研究任务
-    WRITING = "writing"               # 写作任务
-    UNKNOWN = "unknown"               # 未知类型，需要 LLM 判断
+    SIMPLE_QA = "simple_qa"
+    COMPLEX_TASK = "complex_task"
+    RESEARCH = "research"
+    WRITING = "writing"
+    UNKNOWN = "unknown"
+
+
+class QualityCheckResult:
+    """质量检查结果。"""
+    
+    def __init__(
+        self,
+        passed: bool,
+        score: float = 1.0,
+        feedback: str = "",
+        needs_retry: bool = False,
+        needs_split: bool = False,
+    ) -> None:
+        self.passed = passed
+        self.score = score
+        self.feedback = feedback
+        self.needs_retry = needs_retry
+        self.needs_split = needs_split
+    
+    @classmethod
+    def ok(cls, score: float = 1.0) -> "QualityCheckResult":
+        return cls(passed=True, score=score)
+    
+    @classmethod
+    def fail(
+        cls, 
+        feedback: str, 
+        needs_retry: bool = True,
+        needs_split: bool = False,
+    ) -> "QualityCheckResult":
+        return cls(
+            passed=False, 
+            score=0.0, 
+            feedback=feedback, 
+            needs_retry=needs_retry,
+            needs_split=needs_split,
+        )
 
 
 class SupervisorAgent(SimpleBaseAgent):
-    """父 Agent：负责意图识别和任务调度。
+    """父 Agent：负责意图识别、任务调度和质量检查。
     
-    意图识别采用规则 + LLM 混合策略：
-    1. 规则引擎快速匹配已知模式
-    2. 规则无法判断时，调用 LLM 进行语义分析
-    
-    作为父 Agent，负责：
-    - 分析用户意图，判断任务复杂度
-    - 简单问题直接路由到对应 Agent
-    - 复杂任务调用 PlannerAgent 生成计划
-    - 协调执行并综合结果
+    策略：
+    1. 按任务复杂度决定是否检查
+    2. 按任务类型选择检查方式
+    3. 重试时附加反馈帮助改进
+    4. 重试失败后尝试拆分任务（有阈值控制）
     """
     
-    # 意图识别的系统提示词
-    INTENT_PROMPT = """你是一个任务意图分析专家。你的任务是判断用户问题的复杂度。
-
-只回答以下两个选项之一：
-- simple：简单问答，单一问题，只需一次回答
-- complex：复杂任务，需要多个步骤或多个工具协作
+    INTENT_PROMPT = """判断任务复杂度，只回答 simple 或 complex。
 
 判断标准：
-1. 如果问题只要求解释、定义、说明一个概念 → simple
-2. 如果问题要求研究、分析、对比多个主题 → complex
-3. 如果问题包含多个子任务（如"研究...并写报告"）→ complex
-4. 如果问题要求生成完整的文档或报告 → complex
+- simple: 单一问题，只需一次回答
+- complex: 多步骤，需要多个工具协作
+
+示例：
+任务: "什么是 Python 装饰器？" → simple
+任务: "研究 FastAPI 并写一个入门指南" → complex
+任务: "解释一下 Docker 是什么" → simple
+任务: "分析微服务架构的优缺点并给出选型建议" → complex
 
 只回答 simple 或 complex，不要有其他内容。"""
+
+    QUALITY_CHECK_PROMPT = """评估回答质量。
+
+评估：通过/不通过
+反馈：简短说明问题
+
+示例：
+任务: "解释 Redis 的用途"
+回答: "Redis 是数据库。"
+通过: no
+反馈: 回答过于简短，缺少核心特性说明
+
+任务: "解释 Redis 的用途"
+回答: "Redis 是内存键值数据库，常用于缓存、会话存储、消息队列。特点是速度快、支持多种数据结构、支持持久化。"
+通过: yes
+反馈: 内容完整，覆盖主要用途
+
+只回答：
+通过: yes/no
+反馈: 一句话说明"""
+
+    SPLIT_PROMPT_TEMPLATE = """将任务拆分为更小、更具体的子任务。
+
+## 输出格式
+
+只输出 JSON：
+{{
+    "sub_steps": [
+        {{"step_id": "{step_id}_1", "agent_name": "{agent_name}", "description": "子任务1"}},
+        {{"step_id": "{step_id}_2", "agent_name": "{agent_name}", "description": "子任务2"}}
+    ]
+}}
+
+## 示例
+
+原任务: "研究 Python 并写教程"
+输出:
+{{
+    "sub_steps": [
+        {{"step_id": "step_1_1", "agent_name": "researcher", "description": "研究 Python 基础语法和核心概念"}},
+        {{"step_id": "step_1_2", "agent_name": "researcher", "description": "研究 Python 标准库和常用模块"}},
+        {{"step_id": "step_1_3", "agent_name": "writer", "description": "撰写 Python 入门教程"}}
+    ]
+}}
+
+原任务: "分析微服务架构"
+输出:
+{{
+    "sub_steps": [
+        {{"step_id": "step_2_1", "agent_name": "researcher", "description": "分析微服务架构的核心组件和通信方式"}},
+        {{"step_id": "step_2_2", "agent_name": "researcher", "description": "研究微服务架构的优缺点和适用场景"}}
+    ]
+}}
+
+## 当前任务
+
+原任务: {task}
+拆分为 2-{max_sub} 个子任务，输出 JSON。"""
 
     def __init__(
         self, 
@@ -68,28 +159,30 @@ class SupervisorAgent(SimpleBaseAgent):
         name: str = "supervisor",
         max_concurrent: int = 3,
         step_timeout: float = 300.0,
-        use_llm_intent: bool = True,  # 是否使用 LLM 辅助意图识别
+        use_llm_intent: bool = True,
+        enable_quality_check: bool = True,
+        max_retries: int = 1,
+        max_split_depth: int = 1,
+        max_sub_steps: int = 3,
+        split_min_length: int = 20,
     ) -> None:
-        """初始化 SupervisorAgent。
-        
-        Args:
-            llm: LLM 客户端。
-            name: Agent 名称（默认 "supervisor"）。
-            max_concurrent: 最大并发执行数。
-            step_timeout: 步骤超时时间（秒）。
-            use_llm_intent: 是否在规则无法判断时使用 LLM。
-        """
         super().__init__(name=name, llm=llm)
         self._system_prompt = get_system_prompt("supervisor")
         self._registry = AgentRegistry()
         self._max_concurrent = max_concurrent
         self._step_timeout = step_timeout
         self._use_llm_intent = use_llm_intent
+        self._enable_quality_check = enable_quality_check
+        self._max_retries = max_retries
+        self._max_split_depth = max_split_depth
+        self._max_sub_steps = max_sub_steps
+        self._split_min_length = split_min_length
         self._state: AgentState | None = None
+        self._current_intent: str = IntentType.UNKNOWN
+        self._split_depth: dict[str, int] = {}
     
     @property
     def registry(self) -> AgentRegistry:
-        """获取子 Agent 注册表。"""
         return self._registry
     
     def register_sub_agent(
@@ -98,48 +191,30 @@ class SupervisorAgent(SimpleBaseAgent):
         description: str = "",
         capabilities: list[str] | None = None,
     ) -> None:
-        """注册子 Agent。
-        
-        Args:
-            agent: 要注册的 Agent。
-            description: Agent 描述。
-            capabilities: Agent 能力列表。
-        """
         self._registry.register(agent, description, capabilities)
         logger.info(f"[{self.name}] 已注册子 Agent: {agent.name}")
     
     async def run(self, task: str) -> AgentResult:
-        """执行任务：意图识别 → 路由 → 执行 → 综合。
-        
-        Args:
-            task: 用户任务描述。
-            
-        Returns:
-            AgentResult 包含最终结果。
-        """
         logger.info(f"[{self.name}] 收到任务: {task[:100]}...")
         
-        # 处理空任务
-        if not task or not task.strip():
+        # 只检查空格（前端已保证非空）
+        if not task.strip():
+            logger.warning(f"[{self.name}] 收到纯空格输入")
             return AgentResult.fail(
                 agent_name=self.name,
-                error="任务不能为空。",
+                error="请输入有效的问题。",
             )
         
-        # 初始化状态
         self._state = AgentState(original_task=task)
+        self._split_depth.clear()
         
         try:
-            # 1. 意图识别（规则 + LLM 混合）
-            intent = await self._analyze_intent(task)
-            logger.info(f"[{self.name}] 意图识别结果: {intent}")
+            self._current_intent = await self._analyze_intent(task)
+            logger.info(f"[{self.name}] 意图: {self._current_intent}")
             
-            # 2. 根据意图路由
-            if intent == IntentType.SIMPLE_QA:
-                # 简单问答，直接执行
+            if self._current_intent == IntentType.SIMPLE_QA:
                 return await self._execute_direct(task)
             else:
-                # 复杂任务，走 Planner 规划
                 return await self._execute_with_planner(task)
             
         except Exception as e:
@@ -147,278 +222,358 @@ class SupervisorAgent(SimpleBaseAgent):
             logger.error(f"[{self.name}] 执行失败: {error_msg}")
             return AgentResult.fail(
                 agent_name=self.name,
-                error=error_msg,
+                error="抱歉，处理您的请求时出现问题，请稍后重试。",
             )
     
+    # ============ 意图识别 ============
+    
     async def _analyze_intent(self, task: str) -> str:
-        """分析用户意图（规则 + LLM 混合）。
-        
-        策略：
-        1. 先用规则引擎快速匹配
-        2. 规则返回 unknown 时，调用 LLM 语义分析
-        3. LLM 也无法判断时，默认复杂任务
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            意图类型。
-        """
-        # 1. 规则引擎分析
         rule_result = self._rule_based_analysis(task)
         if rule_result != IntentType.UNKNOWN:
-            logger.debug(f"[{self.name}] 规则引擎判断: {rule_result}")
             return rule_result
         
-        # 2. 规则无法判断，使用 LLM
         if self._use_llm_intent:
-            llm_result = await self._llm_based_analysis(task)
-            logger.debug(f"[{self.name}] LLM 判断: {llm_result}")
-            return llm_result
+            return await self._llm_based_analysis(task)
         
-        # 3. 默认复杂任务
         return IntentType.COMPLEX_TASK
     
     def _rule_based_analysis(self, task: str) -> str:
-        """基于规则的意图分析。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            意图类型。
-        """
-        # 复杂任务的关键词
         complex_keywords = [
-            "并写", "并撰写", "并生成", "然后写", "之后写",  # 需要多步骤
-            "研究并", "分析并", "调研并",                    # 研究 + 写作
-            "综合", "汇总", "整理成报告",                    # 需要综合
-            "分步骤", "按步骤", "逐步",                       # 明确需要规划
-            "首先", "然后", "最后",                          # 多步骤描述
-            "对比", "比较", "评估",                          # 需要分析
+            "并写", "并撰写", "并生成", "然后写", "研究并", "分析并",
+            "综合", "汇总", "整理成报告", "分步骤", "首先", "然后", "最后",
         ]
         
-        # 简单问答的关键词
         simple_keywords = [
-            "是什么", "什么是", "解释一下", "介绍一下",       # 定义类
-            "怎么理解", "如何理解", "是什么意思",             # 解释类
-            "有什么区别", "区别是什么",                       # 比较类（简单）
-            "举个例子", "示例",                              # 示例类
-            "如何使用", "怎么用", "用法",                     # 用法类
+            "是什么", "什么是", "解释一下", "介绍一下", "怎么理解",
+            "举个例子", "如何使用", "怎么用",
         ]
         
-        # 检查复杂任务关键词
-        for keyword in complex_keywords:
-            if keyword in task:
+        for kw in complex_keywords:
+            if kw in task:
                 return IntentType.COMPLEX_TASK
         
-        # 检查简单问答关键词
-        for keyword in simple_keywords:
-            if keyword in task:
+        for kw in simple_keywords:
+            if kw in task:
                 return IntentType.SIMPLE_QA
         
-        # 根据任务长度判断
         if len(task) < 50:
             return IntentType.SIMPLE_QA
         
-        # 无法确定
         return IntentType.UNKNOWN
     
     async def _llm_based_analysis(self, task: str) -> str:
-        """基于 LLM 的意图分析。
-        
-        当规则引擎无法判断时，调用 LLM 进行语义分析。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            意图类型。
-        """
         try:
             messages = [
                 Message(role="system", content=self.INTENT_PROMPT),
-                Message(role="user", content=f"任务: {task}\n\n这个任务是简单还是复杂？"),
+                Message(role="user", content=f"任务: {task}"),
+            ]
+            response = await self._llm.generate(messages)
+            content = response.content.strip().lower()
+            
+            if "simple" in content:
+                return IntentType.SIMPLE_QA
+            return IntentType.COMPLEX_TASK
+            
+        except Exception as e:
+            logger.warning(f"[{self.name}] LLM 意图分析失败: {e}")
+            return IntentType.COMPLEX_TASK
+    
+    # ============ 质量检查 ============
+    
+    def _should_check_quality(self, step: TaskStep, result: AgentResult) -> bool:
+        if not self._enable_quality_check:
+            return False
+        
+        if not result.is_success:
+            return False
+        
+        if self._current_intent == IntentType.SIMPLE_QA:
+            return False
+        
+        return True
+    
+    def _get_check_mode(self, step: TaskStep) -> str:
+        if step.agent_name == "writer":
+            return "llm"
+        return "rule"
+    
+    async def _quality_check(
+        self, 
+        step: TaskStep, 
+        result: AgentResult,
+        retry_count: int = 0,
+    ) -> QualityCheckResult:
+        if not self._should_check_quality(step, result):
+            return QualityCheckResult.ok()
+        
+        mode = self._get_check_mode(step)
+        logger.info(f"[{self.name}] 质量检查模式: {mode}")
+        
+        rule_result = self._rule_based_quality_check(step, result)
+        
+        if not rule_result.passed:
+            if retry_count >= self._max_retries and self._can_split(step):
+                rule_result.needs_split = True
+            return rule_result
+        
+        if mode == "llm":
+            llm_result = await self._llm_based_quality_check(step, result)
+            if not llm_result.passed and retry_count >= self._max_retries:
+                if self._can_split(step):
+                    llm_result.needs_split = True
+            return llm_result
+        
+        return QualityCheckResult.ok()
+    
+    def _can_split(self, step: TaskStep) -> bool:
+        current_depth = self._split_depth.get(step.step_id, 0)
+        if current_depth >= self._max_split_depth:
+            logger.info(f"[{self.name}] 已达最大拆分深度 ({current_depth}): {step.step_id}")
+            return False
+        
+        if len(step.description) < self._split_min_length:
+            logger.info(f"[{self.name}] 任务太短，不适合拆分: {step.step_id}")
+            return False
+        
+        return True
+    
+    def _rule_based_quality_check(
+        self, 
+        step: TaskStep, 
+        result: AgentResult,
+    ) -> QualityCheckResult:
+        content = result.content or ""
+        
+        if len(content) < 30:
+            return QualityCheckResult.fail(
+                feedback="输出太短，请提供更详细的回答",
+                needs_retry=True,
+            )
+        
+        error_markers = ["无法回答", "我不知道", "I don't know", "I cannot", "无法确定"]
+        for marker in error_markers:
+            if marker in content[:100]:
+                return QualityCheckResult.fail(
+                    feedback="输出包含不确定标记",
+                    needs_retry=False,
+                    needs_split=True,
+                )
+        
+        if content.rstrip().endswith("..."):
+            return QualityCheckResult.fail(
+                feedback="输出可能被截断",
+                needs_retry=True,
+            )
+        
+        if step.agent_name == "researcher":
+            key_terms = ["是", "有", "可以", "用于", "包括", "特点", "原理"]
+            if not any(term in content for term in key_terms):
+                return QualityCheckResult.fail(
+                    feedback="回答缺少实质性内容",
+                    needs_retry=True,
+                )
+        
+        elif step.agent_name == "writer":
+            has_title = "#" in content or "报告" in content or "总结" in content
+            has_structure = any(m in content for m in ["##", "一、", "1.", "•", "-"])
+            
+            if not has_title and not has_structure:
+                return QualityCheckResult.fail(
+                    feedback="报告缺少结构化元素（标题、章节）",
+                    needs_retry=True,
+                )
+            
+            if "```" in content:
+                code_blocks = re.findall(r'```\w*\n', content)
+                for block in code_blocks:
+                    if block == "```\n":
+                        return QualityCheckResult.fail(
+                            feedback="代码块缺少语言标记",
+                            needs_retry=False,
+                        )
+        
+        return QualityCheckResult.ok()
+    
+    async def _llm_based_quality_check(
+        self, 
+        step: TaskStep, 
+        result: AgentResult,
+    ) -> QualityCheckResult:
+        try:
+            check_prompt = f"""任务: {step.description}
+
+回答: {result.content[:500]}
+
+请评估。"""
+
+            messages = [
+                Message(role="system", content=self.QUALITY_CHECK_PROMPT),
+                Message(role="user", content=check_prompt),
             ]
             
             response = await self._llm.generate(messages)
             content = response.content.strip().lower()
             
-            # 解析 LLM 响应
-            if "simple" in content:
-                return IntentType.SIMPLE_QA
-            elif "complex" in content:
-                return IntentType.COMPLEX_TASK
-            else:
-                # 无法解析，默认复杂
-                logger.warning(f"[{self.name}] LLM 返回无法解析: {content}")
-                return IntentType.COMPLEX_TASK
-                
+            passed = "通过: yes" in content or "通过:yes" in content
+            
+            feedback_match = re.search(r"反馈:\s*(.+)", content)
+            feedback = feedback_match.group(1).strip() if feedback_match else "质量不符合要求"
+            
+            logger.info(f"[{self.name}] LLM 质量检查: {'通过' if passed else '未通过'}")
+            
+            return QualityCheckResult(
+                passed=passed,
+                feedback=feedback,
+                needs_retry=not passed,
+            )
+            
         except Exception as e:
-            logger.warning(f"[{self.name}] LLM 意图分析失败: {e}")
-            return IntentType.COMPLEX_TASK
+            logger.warning(f"[{self.name}] LLM 质量检查失败: {e}")
+            return QualityCheckResult.ok()
     
-    async def _execute_direct(self, task: str) -> AgentResult:
-        """直接执行简单任务（不经过 Planner）。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            AgentResult。
-        """
-        logger.info(f"[{self.name}] 直接执行模式")
-        
-        # 选择合适的 Agent
-        agent_name = self._select_agent_for_task(task)
-        
-        if not agent_name:
-            return AgentResult.fail(
-                agent_name=self.name,
-                error="无法找到合适的 Agent 处理此任务。",
-            )
-        
-        try:
-            agent = self._registry.get(agent_name)
-            result = await agent.run(task)
-            
-            if result.is_success:
-                logger.info(f"[{self.name}] 任务完成，由 {agent_name} 执行")
-                return AgentResult.success(
-                    agent_name=self.name,
-                    content=result.content,
-                )
-            else:
-                return AgentResult.fail(
-                    agent_name=self.name,
-                    error=result.error,
-                )
-                
-        except Exception as e:
-            return AgentResult.fail(
-                agent_name=self.name,
-                error=str(e),
-            )
+    # ============ 任务拆分 ============
     
-    def _select_agent_for_task(self, task: str) -> str | None:
-        """根据任务选择合适的 Agent。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            Agent 名称，如果没有合适的则返回 None。
-        """
-        task_lower = task.lower()
-        
-        # 写作相关
-        writing_keywords = ["写", "撰写", "生成报告", "写一份", "写个"]
-        if any(kw in task for kw in writing_keywords) and "writer" in self._registry:
-            # 检查是否是纯写作任务（没有研究需求）
-            research_keywords = ["研究", "调研", "分析"]
-            if not any(kw in task for kw in research_keywords):
-                return "writer"
-        
-        # 研究相关 - 默认
-        if "researcher" in self._registry:
-            return "researcher"
-        
-        # 返回第一个可用的非 planner agent
-        for name in self._registry.list_agent_names():
-            if name != "planner":
-                return name
-        
-        return None
-    
-    async def _execute_with_planner(self, task: str) -> AgentResult:
-        """通过 Planner 规划后执行复杂任务。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            AgentResult。
-        """
-        logger.info(f"[{self.name}] 规划执行模式")
-        
-        # 调用 Planner 生成计划
-        plan = await self._create_plan(task)
-        if not plan:
-            return AgentResult.fail(
-                agent_name=self.name,
-                error="无法生成执行计划。",
-            )
-        self._state.plan = plan
-        
-        # 执行计划
-        await self._execute_plan()
-        
-        # 检查失败
-        if self._state.has_failures():
-            failed = self._state.get_failed_steps()
-            failed_steps = [r.step_id for r in failed]
-            logger.warning(f"[{self.name}] 部分步骤失败: {failed_steps}")
-        
-        # 综合结果
-        final_answer = await self._synthesize_result()
-        
-        if not final_answer:
-            return AgentResult.fail(
-                agent_name=self.name,
-                error="未能生成有效结果。",
-            )
-        
-        return AgentResult.success(
-            agent_name=self.name,
-            content=final_answer,
-        )
-    
-    async def _create_plan(self, task: str) -> TaskPlan | None:
-        """调用 PlannerAgent 生成执行计划。
-        
-        Args:
-            task: 用户任务。
-            
-        Returns:
-            TaskPlan 或 None（规划失败时）。
-        """
+    async def _split_task(self, step: TaskStep) -> list[TaskStep] | None:
         if "planner" not in self._registry:
-            logger.error(f"[{self.name}] PlannerAgent 未注册")
+            logger.warning(f"[{self.name}] Planner 未注册，无法拆分任务")
+            return None
+        
+        if not self._can_split(step):
             return None
         
         planner = self._registry.get("planner")
+        current_depth = self._split_depth.get(step.step_id, 0)
         
-        # 准备输入：任务 + 可用 agents
+        split_prompt = self.SPLIT_PROMPT_TEMPLATE.format(
+            task=step.description,
+            max_sub=self._max_sub_steps,
+            step_id=step.step_id,
+            agent_name=step.agent_name,
+        )
+        
+        try:
+            result = await planner.run(split_prompt)
+            
+            if not result.is_success:
+                logger.warning(f"[{self.name}] 任务拆分失败: {result.error}")
+                return None
+            
+            content = result.content.strip()
+            if content.startswith("```"):
+                lines = content.split("\n")
+                if lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                content = "\n".join(lines)
+            
+            data = json.loads(content)
+            
+            if "sub_steps" not in data:
+                logger.warning(f"[{self.name}] 拆分结果缺少 sub_steps")
+                return None
+            
+            sub_steps_data = data["sub_steps"][:self._max_sub_steps]
+            
+            sub_steps = []
+            for s in sub_steps_data:
+                sub_step = TaskStep(
+                    step_id=s["step_id"],
+                    agent_name=s["agent_name"],
+                    description=s["description"],
+                    dependencies=[],
+                )
+                self._split_depth[sub_step.step_id] = current_depth + 1
+                sub_steps.append(sub_step)
+            
+            logger.info(
+                f"[{self.name}] 任务已拆分为 {len(sub_steps)} 个子任务 "
+                f"(深度: {current_depth + 1}/{self._max_split_depth})"
+            )
+            return sub_steps
+            
+        except Exception as e:
+            logger.error(f"[{self.name}] 任务拆分异常: {e}")
+            return None
+    
+    # ============ 执行逻辑 ============
+    
+    async def _execute_direct(self, task: str) -> AgentResult:
+        logger.info(f"[{self.name}] 直接执行模式（简单任务）")
+        
+        # 直接选择 researcher（启动时已保证存在）
+        agent = self._registry.get("researcher")
+        
+        try:
+            result = await agent.run(task)
+            
+            if result.is_success:
+                return AgentResult.success(agent_name=self.name, content=result.content)
+            return AgentResult.fail(
+                agent_name=self.name,
+                error="抱歉，我暂时无法回答这个问题，请换个方式描述。",
+            )
+                
+        except Exception as e:
+            logger.error(f"[{self.name}] 执行失败: {e}")
+            return AgentResult.fail(
+                agent_name=self.name,
+                error="抱歉，处理您的请求时出现问题，请稍后重试。",
+            )
+    
+    async def _execute_with_planner(self, task: str) -> AgentResult:
+        logger.info(f"[{self.name}] 规划执行模式（复杂任务）")
+        
+        plan = await self._create_plan(task)
+        if not plan:
+            logger.error(f"[{self.name}] 无法生成执行计划")
+            return AgentResult.fail(
+                agent_name=self.name,
+                error="抱歉，我暂时无法处理这个问题，请换个方式描述。",
+            )
+        self._state.plan = plan
+        
+        await self._execute_plan()
+        
+        if self._state.has_failures():
+            failed = self._state.get_failed_steps()
+            logger.warning(f"[{self.name}] 部分步骤失败: {[r.step_id for r in failed]}")
+        
+        final_answer = await self._synthesize_result()
+        
+        if not final_answer:
+            logger.warning(f"[{self.name}] 未能生成有效结果")
+            return AgentResult.fail(
+                agent_name=self.name,
+                error="抱歉，我暂时无法回答这个问题，请换个方式描述。",
+            )
+        
+        return AgentResult.success(agent_name=self.name, content=final_answer)
+    
+    async def _create_plan(self, task: str) -> TaskPlan | None:
+        if "planner" not in self._registry:
+            return None
+        
+        planner = self._registry.get("planner")
         agent_names = self._registry.list_agent_names()
-        # 排除 planner
-        available_agents = [name for name in agent_names if name != "planner"]
+        available_agents = [n for n in agent_names if n != "planner"]
         
         planner_input = f"""任务: {task}
-
-可用的 Agents: {', '.join(available_agents)}
-
-请根据任务需求，选择合适的 agents 并制定执行计划。"""
+可用 Agents: {', '.join(available_agents)}
+请制定执行计划。"""
         
         result = await planner.run(planner_input)
-        
         if not result.is_success:
-            logger.error(f"[{self.name}] Planner 失败: {result.error}")
             return None
         
         try:
-            # 解析 JSON 为 TaskPlan
             plan_data = self._parse_plan_json(result.content)
             
-            # 验证 agents 存在
             available_set = set(agent_names)
-            for step_data in plan_data["steps"]:
-                if step_data["agent_name"] not in available_set:
-                    logger.error(
-                        f"[{self.name}] 计划中包含未知 Agent: {step_data['agent_name']}"
-                    )
+            for s in plan_data["steps"]:
+                if s["agent_name"] not in available_set:
                     return None
             
-            # 创建 TaskStep 对象
             steps = [
                 TaskStep(
                     step_id=s["step_id"],
@@ -429,25 +584,13 @@ class SupervisorAgent(SimpleBaseAgent):
                 for s in plan_data["steps"]
             ]
             
-            plan = TaskPlan(original_task=task, steps=steps)
-            logger.info(f"[{self.name}] 计划创建成功，共 {len(steps)} 个步骤")
-            
-            return plan
+            return TaskPlan(original_task=task, steps=steps)
             
         except Exception as e:
             logger.error(f"[{self.name}] 解析计划失败: {e}")
             return None
     
     def _parse_plan_json(self, content: str) -> dict:
-        """解析 LLM 响应中的计划 JSON。
-        
-        Args:
-            content: LLM 响应内容。
-            
-        Returns:
-            解析后的 JSON 数据。
-        """
-        # 移除 markdown 代码块
         if content.startswith("```"):
             lines = content.split("\n")
             if lines[0].startswith("```"):
@@ -457,269 +600,234 @@ class SupervisorAgent(SimpleBaseAgent):
             content = "\n".join(lines)
         
         data = json.loads(content.strip())
-        
         if "steps" not in data:
-            raise ValueError("计划必须包含 'steps' 数组")
-        
+            raise ValueError("计划必须包含 steps")
         return data
     
     async def _execute_plan(self) -> None:
-        """执行计划（基于 DAG 的并发调度）。"""
         if not self._state or not self._state.plan:
             return
         
-        # 并发控制信号量
         semaphore = asyncio.Semaphore(self._max_concurrent)
-        
-        # 运行中的任务
         running_tasks: dict[str, asyncio.Task] = {}
-        
-        # 安全迭代限制
-        max_iterations = len(self._state.plan.steps) * 3 + 10
+        max_iterations = len(self._state.plan.steps) * (self._max_split_depth + 2) * 3 + 20
         iteration = 0
         
         while not self._is_execution_complete() and iteration < max_iterations:
             iteration += 1
             
-            # 检查被阻塞的步骤
-            blocked = self._state.plan.get_blocked_steps()
-            for step in blocked:
+            for step in self._state.plan.get_blocked_steps():
                 step.status = "skipped"
-                record = ExecutionRecord(
+                self._state.add_execution_record(ExecutionRecord(
                     step_id=step.step_id,
                     agent_name=step.agent_name,
                     status="skipped",
                     error="依赖步骤失败",
-                )
-                self._state.add_execution_record(record)
-                logger.warning(
-                    f"[{self.name}] 步骤 {step.step_id} 因依赖失败而跳过"
-                )
+                ))
             
-            # 获取就绪步骤
-            ready_steps = self._state.plan.get_ready_steps()
-            ready_steps = [s for s in ready_steps if s.step_id not in running_tasks]
+            ready_steps = [s for s in self._state.plan.get_ready_steps() 
+                          if s.step_id not in running_tasks]
             
-            # 启动新任务
             for step in ready_steps:
                 if len(running_tasks) >= self._max_concurrent:
                     break
-                
-                task = asyncio.create_task(
+                running_tasks[step.step_id] = asyncio.create_task(
                     self._execute_step_with_semaphore(step, semaphore)
                 )
-                running_tasks[step.step_id] = task
-                logger.info(f"[{self.name}] 启动步骤 {step.step_id}")
             
-            # 等待至少一个任务完成
             if running_tasks:
                 done, _ = await asyncio.wait(
                     running_tasks.values(),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                
-                # 移除已完成任务
                 for step_id, task in list(running_tasks.items()):
                     if task in done:
                         del running_tasks[step_id]
                 continue
             
-            # 检查是否卡住
             if not ready_steps and not running_tasks:
-                if self._state.has_failures():
-                    logger.warning(f"[{self.name}] 因失败无法继续")
-                    break
-                else:
-                    logger.error(f"[{self.name}] 无就绪步骤但无失败 - 可能死锁")
-                    break
+                break
         
-        # 取消剩余任务
-        for step_id, task in running_tasks.items():
+        for task in running_tasks.values():
             if not task.done():
                 task.cancel()
-                logger.warning(f"[{self.name}] 取消任务 {step_id}")
     
     def _is_execution_complete(self) -> bool:
-        """检查执行是否完成。"""
         if not self._state or not self._state.plan:
             return True
-        
         terminal_states = {"completed", "failed", "skipped"}
         return all(s.status in terminal_states for s in self._state.plan.steps)
     
     async def _execute_step_with_semaphore(
-        self,
-        step: TaskStep,
-        semaphore: asyncio.Semaphore,
+        self, step: TaskStep, semaphore: asyncio.Semaphore
     ) -> None:
-        """带信号量和超时的步骤执行。"""
         async with semaphore:
             try:
                 await asyncio.wait_for(
-                    self._execute_step(step),
+                    self._execute_step_with_quality_check(step),
                     timeout=self._step_timeout,
                 )
             except asyncio.TimeoutError:
                 step.status = "failed"
-                step.error = f"步骤执行超时（{self._step_timeout}秒）"
-                
-                record = ExecutionRecord(
+                step.error = "执行超时"
+                self._state.add_execution_record(ExecutionRecord(
                     step_id=step.step_id,
                     agent_name=step.agent_name,
                     status="failed",
                     error=step.error,
-                )
-                self._state.add_execution_record(record)
-                logger.error(f"[{self.name}] 步骤 {step.step_id} 超时")
-            
-            except asyncio.CancelledError:
-                step.status = "skipped"
-                step.error = "任务已取消"
-                
-                record = ExecutionRecord(
-                    step_id=step.step_id,
-                    agent_name=step.agent_name,
-                    status="skipped",
-                    error="任务已取消",
-                )
-                self._state.add_execution_record(record)
-                logger.warning(f"[{self.name}] 步骤 {step.step_id} 已取消")
-                raise
-            
+                ))
             except Exception as e:
                 step.status = "failed"
-                step.error = f"执行错误: {e}"
-                
-                record = ExecutionRecord(
+                step.error = str(e)
+                self._state.add_execution_record(ExecutionRecord(
                     step_id=step.step_id,
                     agent_name=step.agent_name,
                     status="failed",
                     error=step.error,
-                )
-                self._state.add_execution_record(record)
-                logger.error(f"[{self.name}] 步骤 {step.step_id} 错误: {e}")
+                ))
     
-    async def _execute_step(self, step: TaskStep) -> None:
-        """执行单个步骤。"""
+    async def _execute_step_with_quality_check(self, step: TaskStep) -> None:
         logger.info(f"[{self.name}] 执行步骤: {step.step_id} ({step.agent_name})")
         
         step.status = "running"
+        input_data = self._prepare_step_input(step)
+        retry_count = 0
         
-        try:
-            agent = self._registry.get(step.agent_name)
-            input_data = self._prepare_step_input(step)
-            
-            result = await agent.run(input_data)
-            
-            if result.is_success:
-                step.status = "completed"
-                step.output_data = result.content
+        while retry_count <= self._max_retries:
+            try:
+                agent = self._registry.get(step.agent_name)
+                result = await agent.run(input_data)
                 
-                record = ExecutionRecord(
-                    step_id=step.step_id,
-                    agent_name=step.agent_name,
-                    status="success",
-                    input_summary=input_data[:200] if len(input_data) > 200 else input_data,
-                    output_result=result.content,
-                )
-                logger.info(f"[{self.name}] 步骤 {step.step_id} 完成")
-            else:
+                if result.is_success:
+                    check_result = await self._quality_check(step, result, retry_count)
+                    
+                    if check_result.passed:
+                        step.status = "completed"
+                        step.output_data = result.content
+                        self._state.add_execution_record(ExecutionRecord(
+                            step_id=step.step_id,
+                            agent_name=step.agent_name,
+                            status="success",
+                            output_result=result.content,
+                        ))
+                        logger.info(f"[{self.name}] 步骤完成")
+                        return
+                    
+                    logger.warning(f"[{self.name}] 质量检查未通过: {check_result.feedback}")
+                    
+                    if check_result.needs_retry and retry_count < self._max_retries:
+                        retry_count += 1
+                        logger.info(f"[{self.name}] 重试 ({retry_count}/{self._max_retries})")
+                        input_data = f"{step.description}\n\n上次问题: {check_result.feedback}\n请改进。"
+                        continue
+                    
+                    if check_result.needs_split:
+                        logger.info(f"[{self.name}] 尝试拆分任务: {step.step_id}")
+                        
+                        sub_steps = await self._split_task(step)
+                        
+                        if sub_steps and len(sub_steps) > 0:
+                            for sub_step in sub_steps:
+                                await self._execute_step_with_quality_check(sub_step)
+                            
+                            success_count = sum(
+                                1 for s in sub_steps 
+                                if s.status == "completed"
+                            )
+                            
+                            if success_count > 0:
+                                merged_output = "\n\n".join(
+                                    s.output_data for s in sub_steps 
+                                    if s.output_data
+                                )
+                                step.status = "completed"
+                                step.output_data = merged_output
+                                logger.info(
+                                    f"[{self.name}] 拆分任务完成 "
+                                    f"({success_count}/{len(sub_steps)} 成功)"
+                                )
+                                return
+                    
+                    step.status = "failed"
+                    step.error = check_result.feedback
+                    self._state.add_execution_record(ExecutionRecord(
+                        step_id=step.step_id,
+                        agent_name=step.agent_name,
+                        status="failed",
+                        error=step.error,
+                    ))
+                    return
+                
+                else:
+                    step.status = "failed"
+                    step.error = result.error
+                    self._state.add_execution_record(ExecutionRecord(
+                        step_id=step.step_id,
+                        agent_name=step.agent_name,
+                        status="failed",
+                        error=result.error,
+                    ))
+                    return
+                    
+            except Exception as e:
                 step.status = "failed"
-                step.error = result.error
-                
-                record = ExecutionRecord(
+                step.error = str(e)
+                self._state.add_execution_record(ExecutionRecord(
                     step_id=step.step_id,
                     agent_name=step.agent_name,
                     status="failed",
-                    input_summary=input_data[:200] if len(input_data) > 200 else input_data,
-                    error=result.error,
-                )
-                logger.warning(f"[{self.name}] 步骤 {step.step_id} 失败: {result.error}")
-            
-            self._state.add_execution_record(record)
-            
-        except Exception as e:
-            step.status = "failed"
-            step.error = str(e)
-            
-            record = ExecutionRecord(
-                step_id=step.step_id,
-                agent_name=step.agent_name,
-                status="failed",
-                error=str(e),
-            )
-            self._state.add_execution_record(record)
-            logger.error(f"[{self.name}] 步骤 {step.step_id} 异常: {e}")
+                    error=str(e),
+                ))
+                return
     
     def _prepare_step_input(self, step: TaskStep) -> str:
-        """准备步骤输入（包含依赖步骤的输出）。"""
         if not step.dependencies:
             return step.description
         
         parts = [f"任务: {step.description}"]
-        
         for dep_id in step.dependencies:
             if self._state and self._state.plan:
                 dep_step = self._state.plan.get_step(dep_id)
                 if dep_step and dep_step.output_data:
-                    parts.append(f"\n--- {dep_id} 的结果 ---")
-                    parts.append(dep_step.output_data)
+                    parts.append(f"\n--- {dep_id} 的结果 ---\n{dep_step.output_data}")
         
         return "\n".join(parts)
     
     async def _synthesize_result(self) -> str | None:
-        """综合最终结果。"""
         if not self._state:
             return None
         
-        # 如果有 Writer，用它来综合
         if "writer" in self._registry:
             writer = self._registry.get("writer")
             
             results = []
-            for record in self._state.execution_records:
-                if record.status == "success" and record.output_result:
-                    results.append(f"=== {record.step_id} ({record.agent_name}) ===")
-                    results.append(record.output_result)
+            for r in self._state.execution_records:
+                if r.status == "success" and r.output_result:
+                    results.append(f"=== {r.step_id} ===\n{r.output_result}")
             
             if not results:
-                logger.warning(f"[{self.name}] 无结果可综合")
                 return None
             
-            synthesis_task = f"""原始任务: {self._state.original_task}
-
-研究结果:
-{chr(10).join(results)}
-
-请综合以上内容，撰写最终的完整报告。"""
-            
-            result = await writer.run(synthesis_task)
+            result = await writer.run(
+                f"原始任务: {self._state.original_task}\n\n{chr(10).join(results)}\n\n请综合撰写报告。"
+            )
             
             if result.is_success:
-                logger.info(f"[{self.name}] 由 Writer 综合完成")
                 return result.content
-            else:
-                logger.warning(f"[{self.name}] Writer 失败: {result.error}")
-                # 回退到原始结果
-                return "\n\n".join(results)
+            return "\n\n".join(results)
         
-        # 无 Writer，返回最后一个成功结果
-        for record in reversed(self._state.execution_records):
-            if record.status == "success" and record.output_result:
-                return record.output_result
+        for r in reversed(self._state.execution_records):
+            if r.status == "success" and r.output_result:
+                return r.output_result
         
         return None
     
     def _sanitize_error(self, error: str) -> str:
-        """清理错误信息。"""
-        if len(error) > 200:
-            return error[:200] + "..."
-        return error
+        return error[:200] + "..." if len(error) > 200 else error
     
     async def close(self) -> None:
-        """关闭 Supervisor 及所有子 Agent。"""
-        for agent_name in self._registry.list_agent_names():
-            agent = self._registry.get(agent_name)
+        for name in self._registry.list_agent_names():
+            agent = self._registry.get(name)
             if hasattr(agent, "close"):
                 await agent.close()
         await super().close()

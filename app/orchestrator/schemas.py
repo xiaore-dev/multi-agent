@@ -146,6 +146,14 @@ class TaskStep(BaseModel):
         input_data: 步骤的可选输入数据。
         output_data: Agent 执行的输出。
         error: 步骤失败时的错误信息。
+        max_retries: 最大重试次数。
+        retry_count: 当前已重试次数。
+        retry_delay: 重试延迟（秒）。
+        retry_on_errors: 触发重试的错误关键词。
+        fallback_agent: 降级备选 Agent。
+        fallback_used: 是否使用了降级 Agent。
+        allow_partial: 是否允许部分结果。
+        partial_output: 部分结果输出。
     """
     
     step_id: str = Field(..., min_length=1)
@@ -157,6 +165,23 @@ class TaskStep(BaseModel):
     output_data: str | None = None
     error: str | None = None
     
+    # 重试配置
+    max_retries: int = Field(default=3, ge=0, description="最大重试次数")
+    retry_count: int = Field(default=0, ge=0, description="当前已重试次数")
+    retry_delay: float = Field(default=1.0, ge=0, description="重试延迟（秒）")
+    retry_on_errors: list[str] = Field(
+        default_factory=lambda: ["timeout", "connection", "rate limit", "overloaded"],
+        description="触发重试的错误关键词"
+    )
+    
+    # 降级配置
+    fallback_agent: str | None = Field(default=None, description="降级备选 Agent")
+    fallback_used: bool = Field(default=False, description="是否使用了降级 Agent")
+    
+    # 部分结果配置
+    allow_partial: bool = Field(default=False, description="是否允许部分结果")
+    partial_output: str | None = Field(default=None, description="部分结果输出")
+
     @property
     def is_completed(self) -> bool:
         """检查步骤是否已完成。"""
@@ -171,6 +196,11 @@ class TaskStep(BaseModel):
     def is_pending(self) -> bool:
         """检查步骤是否待执行。"""
         return self.status == "pending"
+    
+    @property
+    def can_retry(self) -> bool:
+        """检查是否还能重试。"""
+        return self.retry_count < self.max_retries
 
 
 class TaskPlan(BaseModel):
@@ -519,6 +549,48 @@ class AgentState(BaseModel):
         """
         if not self.execution_records:
             return None
+        # 返回生成最终输出的 Agent
+        for record in reversed(self.execution_records):
+            if record.status == "success" and record.output_result:
+                return record.agent_name
+        return None
+
+    def get_successful_results(self) -> list[ExecutionRecord]:
+        """获取所有成功的执行记录。
+        
+        Returns:
+            成功的 ExecutionRecord 列表。
+        """
+        return [r for r in self.execution_records if r.status == "success"]
+    
+    def has_partial_results(self) -> bool:
+        """检查是否有部分结果（即使有失败）。
+        
+        Returns:
+            如果有成功的执行记录返回 True。
+        """
+        return len(self.get_successful_results()) > 0
+    
+    def get_partial_content(self) -> str | None:
+        """获取部分结果内容。
+        
+        即使有步骤失败，也返回成功步骤的输出。
+        
+        Returns:
+            部分结果内容，如果没有成功步骤则返回 None。
+        """
+        successful = self.get_successful_results()
+        if not successful:
+            return None
+        
+        parts = []
+        for record in successful:
+            if record.output_result:
+                parts.append(f"=== {record.step_id} ({record.agent_name}) ===")
+                parts.append(record.output_result)
+        
+        return "\n\n".join(parts) if parts else None
+
         # 返回生成最终输出的 Agent
         for record in reversed(self.execution_records):
             if record.status == "success" and record.output_result:

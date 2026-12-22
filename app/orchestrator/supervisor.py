@@ -52,6 +52,8 @@ class Supervisor:
         registry: AgentRegistry | None = None,
         max_concurrent: int = 3,
         step_timeout: float = 300.0,
+        default_max_retries: int = 3,
+        retry_delay: float = 1.0,
     ) -> None:
         """初始化 Supervisor。
         
@@ -60,12 +62,16 @@ class Supervisor:
             registry: Agent 注册表。如果为 None，则创建新的。
             max_concurrent: 最大并发步骤执行数。
             step_timeout: 每个步骤的超时时间（秒）。
+            default_max_retries: 默认最大重试次数。
+            retry_delay: 重试延迟基数（秒），实际延迟 = retry_delay * (attempt + 1)。
         """
         self._llm = llm
         self._registry = registry or AgentRegistry()
         self._planner = Planner(llm, self._registry)
         self._max_concurrent = max_concurrent
         self._step_timeout = step_timeout
+        self._default_max_retries = default_max_retries
+        self._retry_delay = retry_delay
     
     @property
     def registry(self) -> AgentRegistry:
@@ -305,7 +311,7 @@ class Supervisor:
                 logger.error(f"[Supervisor] Step {step.step_id} error: {e}")
     
     async def _execute_step(self, state: AgentState, step) -> None:
-        """执行单个步骤。
+        """执行单个步骤（支持重试）。
         
         Args:
             state: 当前执行状态。
@@ -316,71 +322,156 @@ class Supervisor:
         # 标记步骤为运行中
         step.status = "running"
         
-        try:
-            # 获取 Agent
-            agent = self._registry.get(step.agent_name)
-            
-            # 准备输入
-            input_data = self._prepare_step_input(state, step)
-            
-            # 执行 Agent
-            result = await agent.run(input_data)
-            
-            # 记录结果
-            if result.is_success:
-                step.status = "completed"
-                step.output_data = result.content
+        max_retries = step.max_retries if step.max_retries > 0 else self._default_max_retries
+        
+        # 重试循环
+        for attempt in range(max_retries + 1):
+            try:
+                # 获取 Agent
+                agent = self._registry.get(step.agent_name)
                 
-                record = ExecutionRecord(
-                    step_id=step.step_id,
-                    agent_name=step.agent_name,
-                    status="success",
-                    input_summary=input_data[:200] if len(input_data) > 200 else input_data,
-                    output_result=result.content,
-                )
-                logger.info(f"[Supervisor] Step {step.step_id} completed")
-            else:
+                # 准备输入
+                input_data = self._prepare_step_input(state, step)
+                
+                # 执行 Agent
+                result = await agent.run(input_data)
+                
+                # 记录结果
+                if result.is_success:
+                    step.status = "completed"
+                    step.output_data = result.content
+                    
+                    record = ExecutionRecord(
+                        step_id=step.step_id,
+                        agent_name=step.agent_name,
+                        status="success",
+                        input_summary=input_data[:200] if len(input_data) > 200 else input_data,
+                        output_result=result.content,
+                    )
+                    logger.info(f"[Supervisor] Step {step.step_id} completed")
+                    state.add_execution_record(record)
+                    return
+                
+                # 失败，判断是否重试
+                step.retry_count = attempt + 1
+                
+                if attempt < max_retries and self._should_retry(step, result.error or ""):
+                    delay = self._retry_delay * (attempt + 1)
+                    logger.warning(
+                        f"[Supervisor] Step {step.step_id} failed, "
+                        f"retry {attempt + 1}/{max_retries} after {delay}s. Error: {result.error}"
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                else:
+                    # 不重试或重试次数用尽，尝试降级
+                    if step.fallback_agent and step.fallback_agent in self._registry:
+                        fallback_result = await self._try_fallback(state, step, input_data)
+                        if fallback_result and fallback_result.is_success:
+                            step.status = "completed"
+                            step.output_data = fallback_result.content
+                            step.fallback_used = True
+                            logger.info(f"[Supervisor] Step {step.step_id} completed via fallback")
+                            return
+                    
+                    # 降级失败或无降级，标记失败
+                    step.status = "failed"
+                    step.error = result.error
+                    
+                    record = ExecutionRecord(
+                        step_id=step.step_id,
+                        agent_name=step.agent_name,
+                        status="failed",
+                        input_summary=input_data[:200] if len(input_data) > 200 else input_data,
+                        error=result.error,
+                    )
+                    logger.warning(f"[Supervisor] Step {step.step_id} failed: {result.error}")
+                    state.add_execution_record(record)
+                    return
+                    
+            except AgentNotFoundError as e:
                 step.status = "failed"
-                step.error = result.error
+                step.error = str(e)
                 
                 record = ExecutionRecord(
                     step_id=step.step_id,
                     agent_name=step.agent_name,
                     status="failed",
-                    input_summary=input_data[:200] if len(input_data) > 200 else input_data,
-                    error=result.error,
+                    error=str(e),
                 )
-                logger.warning(f"[Supervisor] Step {step.step_id} failed: {result.error}")
-            
-            state.add_execution_record(record)
-            
-        except AgentNotFoundError as e:
-            step.status = "failed"
-            step.error = str(e)
-            
-            record = ExecutionRecord(
-                step_id=step.step_id,
-                agent_name=step.agent_name,
-                status="failed",
-                error=str(e),
-            )
-            state.add_execution_record(record)
-            logger.error(f"[Supervisor] Agent not found: {step.agent_name}")
-            
-        except Exception as e:
-            step.status = "failed"
-            error_msg = f"Execution error: {e}"
-            step.error = error_msg
-            
-            record = ExecutionRecord(
-                step_id=step.step_id,
-                agent_name=step.agent_name,
-                status="failed",
-                error=error_msg,
-            )
-            state.add_execution_record(record)
-            logger.error(f"[Supervisor] Step {step.step_id} exception: {e}")
+                state.add_execution_record(record)
+                logger.error(f"[Supervisor] Agent not found: {step.agent_name}")
+                return
+                
+            except Exception as e:
+                step.retry_count = attempt + 1
+                error_msg = f"Execution error: {e}"
+                
+                if attempt < max_retries and self._should_retry(step, error_msg):
+                    delay = self._retry_delay * (attempt + 1)
+                    logger.warning(
+                        f"[Supervisor] Step {step.step_id} exception, "
+                        f"retry {attempt + 1}/{max_retries} after {delay}s"
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                
+                step.status = "failed"
+                step.error = error_msg
+                
+                record = ExecutionRecord(
+                    step_id=step.step_id,
+                    agent_name=step.agent_name,
+                    status="failed",
+                    error=error_msg,
+                )
+                state.add_execution_record(record)
+                logger.error(f"[Supervisor] Step {step.step_id} exception: {e}")
+                return
     
+    def _should_retry(self, step, error: str) -> bool:
+        """判断是否应该重试。
+        
+        Args:
+            step: 当前步骤。
+            error: 错误信息。
+            
+        Returns:
+            应该重试返回 True。
+        """
+        error_lower = error.lower()
+        
+        # 检查是否匹配重试条件
+        for keyword in step.retry_on_errors:
+            if keyword.lower() in error_lower:
+                return True
+        
+        return False
+    
+    async def _try_fallback(self, state: AgentState, step, input_data: str):
+        """尝试使用降级 Agent 执行。
+        
+        Args:
+            state: 当前执行状态。
+            step: 当前步骤。
+            input_data: 输入数据。
+            
+        Returns:
+            AgentResult 或 None。
+        """
+        if not step.fallback_agent or step.fallback_agent not in self._registry:
+            return None
+        
+        logger.info(f"[Supervisor] Trying fallback agent: {step.fallback_agent}")
+        
+        try:
+            fallback = self._registry.get(step.fallback_agent)
+            return await fallback.run(input_data)
+        except Exception as e:
+            logger.error(f"[Supervisor] Fallback agent failed: {e}")
+            return None
+
+
     def _prepare_step_input(self, state: AgentState, step) -> str:
         """根据依赖关系准备步骤输入。
         
@@ -407,10 +498,9 @@ class Supervisor:
         return "\n".join(parts)
     
     async def _synthesize_final_answer(self, state: AgentState) -> None:
-        """调用 WriterAgent 综合最终答案。
+        """综合最终答案（支持部分结果）。
         
-        如果计划中已存在 writer 步骤，直接使用其输出。
-        否则，调用 WriterAgent 从所有结果中综合。
+        如果有失败步骤但仍有部分成功结果，会生成带警告的部分报告。
         
         Args:
             state: 当前执行状态。
@@ -419,36 +509,84 @@ class Supervisor:
         if state.plan:
             for step in state.plan.steps:
                 if step.agent_name == "writer" and step.is_completed and step.output_data:
-                    # Writer 已执行，使用其输出作为最终答案
                     state.final_answer = step.output_data
                     logger.info("[Supervisor] Using writer step output as final answer")
                     return
         
         if "writer" not in self._registry:
-            logger.warning("[Supervisor] No writer agent registered, skipping synthesis")
-            # 使用最后步骤的输出作为最终答案
-            if state.plan and state.plan.steps:
-                last_step = state.plan.steps[-1]
-                state.final_answer = last_step.output_data
+            logger.warning("[Supervisor] No writer agent registered, using partial results")
+            # 使用部分结果作为最终答案
+            successful = state.get_successful_results()
+            
+            if not successful:
+                if state.has_failures():
+                    failed_steps = state.get_failed_steps()
+                    state.final_answer = "任务执行失败，无可用结果。\n\n失败步骤：\n"
+                    for f in failed_steps:
+                        state.final_answer += f"- {f.step_id}: {f.error}\n"
+                return
+            
+            # 如果只有一个成功步骤，直接返回其输出
+            if len(successful) == 1 and successful[0].output_result:
+                state.final_answer = successful[0].output_result
+            else:
+                # 多个步骤，使用格式化的部分结果
+                partial = state.get_partial_content()
+                if partial:
+                    if state.has_failures():
+                        failed_steps = state.get_failed_steps()
+                        warning = "\n\n⚠️ **注意：以下步骤失败，报告可能不完整：**\n"
+                        for f in failed_steps:
+                            warning += f"- {f.step_id}: {f.error}\n"
+                        state.final_answer = warning + "\n\n---\n\n" + partial
+                    else:
+                        state.final_answer = partial
             return
         
         logger.info("[Supervisor] Synthesizing final answer...")
         
-        try:
-            writer = self._registry.get("writer")
+        # 收集所有成功的结果
+        successful = state.get_successful_results()
+        
+        if not successful:
+            logger.warning("[Supervisor] No successful results to synthesize")
+            # 即使没有成功结果，也返回失败信息
+            if state.has_failures():
+                failed_steps = state.get_failed_steps()
+                state.final_answer = "任务执行失败，无可用结果。\n\n失败步骤：\n"
+                for f in failed_steps:
+                    state.final_answer += f"- {f.step_id}: {f.error}\n"
+            return
+        
+        # 构建综合任务
+        results = []
+        for record in successful:
+            results.append(f"=== {record.step_id} ({record.agent_name}) ===")
+            results.append(record.output_result or "")
+        
+        if state.has_failures():
+            # 有失败，生成带警告的部分报告
+            failed_steps = state.get_failed_steps()
+            warning_parts = ["以下步骤失败，报告可能不完整："]
+            for f in failed_steps:
+                warning_parts.append(f"- {f.step_id}: {f.error}")
+            warning = "\n".join(warning_parts)
             
-            # 收集所有结果
-            results = []
-            for record in state.execution_records:
-                if record.status == "success" and record.output_result:
-                    results.append(f"=== {record.step_id} ({record.agent_name}) ===")
-                    results.append(record.output_result)
-            
-            if not results:
-                logger.warning("[Supervisor] No results to synthesize")
-                return
-            
-            # 创建综合任务
+            synthesis_task = f"""Based on the following PARTIAL results, create a comprehensive report.
+
+⚠️ WARNING: {warning}
+
+Original Task: {state.original_task}
+
+Available Results:
+{chr(10).join(results)}
+
+Please:
+1. Create a well-structured report from available data
+2. Clearly note which sections are incomplete due to failed steps
+3. Provide what insights you can from the partial results
+4. Be honest about limitations"""
+        else:
             synthesis_task = f"""Based on the following research results, create a comprehensive report:
 
 Original Task: {state.original_task}
@@ -457,7 +595,9 @@ Research Results:
 {chr(10).join(results)}
 
 Please synthesize these findings into a well-structured final report."""
-            
+        
+        try:
+            writer = self._registry.get("writer")
             result = await writer.run(synthesis_task)
             
             if result.is_success:
@@ -470,7 +610,10 @@ Please synthesize these findings into a well-structured final report."""
                 
         except Exception as e:
             logger.error(f"[Supervisor] Synthesis failed: {e}")
-    
+            # 回退到原始结果
+            state.final_answer = "\n\n".join(results)
+
+
     async def close(self) -> None:
         """关闭 Supervisor 和所有已注册的 Agent。"""
         for agent_name in self._registry.list_agent_names():

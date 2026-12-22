@@ -43,7 +43,7 @@ class Planner:
         self._registry = registry
     
     async def plan(self, task: str) -> TaskPlan:
-        """为任务生成执行计划。
+        """为任务生成执行计划（支持校验失败重试）。
         
         Args:
             task: 用户任务描述。
@@ -64,29 +64,126 @@ class Planner:
         if not agent_names:
             raise PlannerError("No agents registered. Cannot plan task.")
         
-        # 构建规划提示
+        # 构建初始规划消息
         messages = self._build_planning_messages(task, agent_names)
         
+        max_retries = 2  # 校验失败最多重试 2 次
+        
+        for attempt in range(max_retries + 1):
+            try:
+                # 调用 LLM 生成计划
+                response = await self._llm.generate(messages)
+                content = response.content.strip()
+                
+                # 从响应解析 JSON
+                plan_data = self._parse_plan_json(content)
+                
+                # 创建并验证 TaskPlan
+                plan = self._create_plan(task, plan_data)
+                
+                logger.info(f"[Planner] Plan created with {len(plan.steps)} steps")
+                
+                return plan
+                
+            except PlannerError as e:
+                if attempt < max_retries:
+                    # 带反馈重试：告诉 LLM 哪里错了
+                    logger.warning(f"[Planner] Validation failed (attempt {attempt + 1}): {e}")
+                    
+                    # 添加 LLM 的错误回复和用户的纠正
+                    messages.append(Message(role="assistant", content=content))
+                    messages.append(Message(
+                        role="user", 
+                        content=f"上次规划失败，错误原因：{e}\n\n请修正后重新输出完整的 JSON 计划。确保：\n1. 使用可用的 agent：{', '.join(agent_names)}\n2. step_id 唯一\n3. dependencies 引用存在的 step_id\n4. 输出纯 JSON，不要其他文字"
+                    ))
+                    continue
+                else:
+                    # 重试失败，尝试重新规划拆分更小的任务
+                    logger.warning(f"[Planner] All retries failed, re-planning with smaller tasks")
+                    return await self._replan_with_smaller_tasks(task, agent_names, str(e))
+                    
+            except Exception as e:
+                if isinstance(e, PlannerError):
+                    raise
+                raise PlannerError(f"Planning failed: {e}") from e
+        
+        raise PlannerError("Planning failed after all retries")
+    
+    async def _replan_with_smaller_tasks(
+        self, 
+        task: str, 
+        agent_names: list[str],
+        previous_error: str,
+    ) -> TaskPlan:
+        """重新规划，拆分为更小的任务。
+        
+        Args:
+            task: 原始任务。
+            agent_names: 可用的 Agent 名称。
+            previous_error: 之前的错误信息。
+            
+        Returns:
+            拆分后的 TaskPlan。
+            
+        Raises:
+            PlannerError: 重新规划也失败时。
+        """
+        # 构建重新规划的消息，强调拆分更小的任务
+        system_prompt = """You are a task planner. Your previous plan failed validation.
+
+IMPORTANT: Break down the task into SMALLER, SIMPLER steps.
+- Each step should be a single, focused action
+- Avoid complex multi-part descriptions
+- More steps is better than complex steps
+
+You MUST respond with valid JSON in this exact format:
+{
+    "steps": [
+        {
+            "step_id": "step_1",
+            "agent_name": "agent_name_here",
+            "description": "A single, simple action",
+            "dependencies": []
+        }
+    ]
+}
+
+Rules:
+1. Each step MUST use an agent from the available agents list
+2. step_id must be unique (step_1, step_2, etc.)
+3. dependencies must reference existing step_ids
+4. Keep each description SHORT and FOCUSED - one action per step
+5. Create MORE steps if needed, not more complex steps
+6. Respond ONLY with the JSON object, no additional text"""
+
+        user_message = f"""Original task: {task}
+
+Previous plan failed with error: {previous_error}
+
+Available agents: {', '.join(agent_names)}
+
+Create a NEW plan with SMALLER, SIMPLER steps. Break complex tasks into multiple simple steps."""
+
+        messages = [
+            Message(role="system", content=system_prompt),
+            Message(role="user", content=user_message),
+        ]
+        
         try:
-            # 调用 LLM 生成计划
             response = await self._llm.generate(messages)
             content = response.content.strip()
             
-            # 从响应解析 JSON
             plan_data = self._parse_plan_json(content)
-            
-            # 创建并验证 TaskPlan
             plan = self._create_plan(task, plan_data)
             
-            logger.info(f"[Planner] Plan created with {len(plan.steps)} steps")
+            logger.info(f"[Planner] Re-planned with {len(plan.steps)} smaller steps")
             
             return plan
             
         except Exception as e:
-            if isinstance(e, PlannerError):
-                raise
-            raise PlannerError(f"Planning failed: {e}") from e
-    
+            raise PlannerError(f"Re-planning also failed: {e}") from e
+
+
     def _build_planning_messages(
         self,
         task: str,

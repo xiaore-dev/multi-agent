@@ -193,19 +193,18 @@ def render_chat(chat_service: ChatService) -> None:
         with st.chat_message("assistant", avatar="assistant"):
             with st.spinner("Thinking..."):
                 try:
-                    # Get the AgentState from supervisor execution
-                    state = asyncio.run(
-                        chat_service.supervisor.execute(prompt)
+                    # 使用 SupervisorAgent.run() 而不是 execute()
+                    result = asyncio.run(
+                        chat_service.supervisor.run(prompt)
                     )
 
-                    # Store execution state
-                    st.session_state.last_execution_state = state
-
                     # Display result
-                    if state.final_answer:
-                        st.markdown(state.final_answer)
+                    if result.is_success:
+                        st.markdown(result.content)
+                        response_content = result.content
                     else:
-                        st.error("No response generated")
+                        st.error(result.error or "No response generated")
+                        response_content = result.error or "No response"
 
                     # Save to session
                     chat_service._session_service.add_message(
@@ -216,11 +215,8 @@ def render_chat(chat_service: ChatService) -> None:
                     chat_service._session_service.add_message(
                         session_id=session_id,
                         role="assistant",
-                        content=state.final_answer or "No response",
+                        content=response_content,
                     )
-
-                    # Show execution status
-                    render_execution_status(state)
 
                 except Exception as e:
                     st.error(f"Error: {e}")

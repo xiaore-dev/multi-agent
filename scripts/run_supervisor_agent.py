@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""SupervisorAgent 测试脚本。"""
+"""SupervisorAgent 运行脚本。"""
 
 import asyncio
+import sys
 
 from app.agents import PlannerAgent, ResearchAgent, SupervisorAgent, WriterAgent
 from app.core.config import get_settings
@@ -46,8 +47,8 @@ async def main():
     for info in supervisor.registry.list_agents():
         print(f"  - {info.name}: {info.description}")
     
-    # Test task
-    task = "研究 Python 异步编程的主要特点和优势"
+    # 从命令行获取任务，或使用默认任务
+    task = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else "研究 Python 异步编程的主要特点和优势"
     
     print(f"\nTask: {task}")
     print("-" * 60)
